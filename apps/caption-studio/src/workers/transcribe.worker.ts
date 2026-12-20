@@ -3,6 +3,7 @@ import {env,pipeline,WhisperTextStreamer,type AutomaticSpeechRecognitionPipeline
 import {ALL_FORMATS,AudioSampleSink,BlobSource,Input} from 'mediabunny';
 import type {Chunk} from '../lib/captions';
 import {keepWindowChunk,MonoResampler,PeakCollector,WindowCollector,type AudioWindow} from '../lib/streaming-audio';
+import {localOrtPaths} from '../lib/ort-runtime';
 
 export type Device='auto'|'webgpu'|'wasm';
 export type WorkerRequest={type:'transcribe'|'waveform';jobId:number;file:File;model:string;language:string|null;device:Device};
@@ -18,6 +19,11 @@ export type WorkerResponse=
 // Cache downloaded model files across dedicated Worker lifetimes; no media is cached.
 env.useBrowserCache=typeof caches!=='undefined';
 env.allowLocalModels=false;
+// Production loads the ONNX runtime from our own build; dev keeps the CDN default.
+if(import.meta.env.PROD){
+ const wasm=env.backends.onnx.wasm;
+ if(wasm){const paths=localOrtPaths(wasm.wasmPaths,import.meta.url);if(paths)wasm.wasmPaths=paths}
+}
 const emit=(msg:WorkerResponse)=>self.postMessage(msg);
 let cache:{model:string;device:'webgpu'|'wasm';asr:AutomaticSpeechRecognitionPipeline}|null=null;
 async function canWebGPU(){
@@ -110,7 +116,8 @@ async function execute(req:WorkerRequest){
      if(elapsed-lastUpdate>=5){
        lastUpdate=elapsed;
        emit({type:'peaks',jobId:req.jobId,peaks:peaks.values()});
-       emit({type:'progress',jobId:req.jobId,stage:'extracting',processed:Math.min(elapsed,duration),total:duration,segments});
+       // Extraction runs ahead of recognition; after the first result only recognition may drive the displayed stage.
+       if(req.type!=='transcribe'||segments===0)emit({type:'progress',jobId:req.jobId,stage:'extracting',processed:Math.min(elapsed,duration),total:duration,segments});
      }
    }
    if(req.type==='transcribe'){

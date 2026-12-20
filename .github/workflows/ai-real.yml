@@ -4,6 +4,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'apps/caption-studio/vite.config.ts'
+      - 'apps/caption-studio/src/lib/ort-runtime.ts'
       - 'apps/caption-studio/src/workers/transcribe.worker.ts'
       - 'apps/caption-studio/src/lib/burn.ts'
       - 'scripts/browser-ai-real.mjs'

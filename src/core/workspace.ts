@@ -85,6 +85,8 @@ export class WorkspaceRuntime {
   }
   hasActive(): boolean { return [...this.owned.values()].some(job => active(job.status)) }
   clearHistory(): void {const deleted=this.jobs.filter(j=>!active(j.status)).map(j=>j.id);this.removed.push(...deleted);for(const id of deleted){this.owned.delete(id);this.sent.delete(id)}this.jobs=this.jobs.filter(j=>active(j.status));this.publish(true)}
+  /** Resume checkpoints referenced only by finished jobs; active jobs and `keep` (batch journal, loaded session) stay. */
+  clearableResumeIds(keep:string[] = []):string[] {const held=new Set([...keep,...this.jobs.filter(j=>active(j.status)).map(j=>j.retry?.resumeId)]);return [...new Set(this.jobs.filter(j=>!active(j.status)).map(j=>j.retry?.resumeId).filter((id):id is string=>!!id&&!held.has(id)))]}
   private pruneOwned():void {const kept=new Set(this.jobs.map(j=>j.id));for(const [id,j] of this.owned)if(!active(j.status)&&!kept.has(id)){this.owned.delete(id);this.sent.delete(id)}}
   private persist(): void {
     this.journalTimestamp=Math.max(Date.now(),this.journalTimestamp+1)

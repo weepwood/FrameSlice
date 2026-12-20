@@ -3,7 +3,7 @@ import {workspace} from './workspace'
 import {sampleFingerprint} from './source-identity'
 import {inspectWithWorker,runWorkerJob} from '../lib/worker-client'
 import type {WorkerPayload} from '../lib/worker-client'
-import {baseName,checkCanceled} from '../lib/format'
+import {baseName,checkCanceled,MIN_SPLIT_BYTES} from '../lib/format'
 import {createExportManifest} from '../lib/manifest.mjs'
 import {saveBlob} from '../lib/storage'
 import type {SplitResult} from '../lib/split'
@@ -11,7 +11,7 @@ import type {RetryParameters,JobPriority} from './workspace'
 export interface BatchSettings {mode:'split'|'frames';maxBytes:number;interval:number;priority?:JobPriority}
 export interface BatchResult {name:string;status:'waiting'|'running'|'interrupted'|'completed'|'partial'|'failed'|'canceled';detail:string}
 export async function runBatch(files:File[],folder:FileSystemDirectoryHandle|null,settings:BatchSettings,signal:AbortSignal,update:(i:number,item:BatchResult)=>void,sessions:string[]=[],saveSession?:(i:number,id:string)=>void){
- if(settings.mode==='split'&&(!Number.isSafeInteger(settings.maxBytes)||settings.maxBytes<32*1024*1024)||settings.mode==='frames'&&(!Number.isFinite(settings.interval)||settings.interval<.1))throw Error('批量参数无效')
+ if(settings.mode==='split'&&(!Number.isSafeInteger(settings.maxBytes)||settings.maxBytes<MIN_SPLIT_BYTES)||settings.mode==='frames'&&(!Number.isFinite(settings.interval)||settings.interval<.1))throw Error('批量参数无效')
  if(files.length<1||files.length>50)throw Error('每批支持 1–50 个媒体文件')
  for(let i=0;i<files.length;i++){
   const file=files[i];const send=(status:BatchResult['status'],detail:string)=>update(i,{name:file.name,status,detail})

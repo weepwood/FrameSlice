@@ -76,6 +76,12 @@ function prettyCodec(codec: string): string {
     ac3: 'AC-3', eac3: 'E-AC-3', dts: 'DTS', truehd: 'TrueHD' } as Record<string, string>)[codec] || codec.toUpperCase()
 }
 
+/** Embedded text can only be extracted from its own container; WebM and M4A entries are listed but not selectable. */
+const TEXT_EXTRACTION_CONTAINERS = { mkv: /\.mkv$/i, 'mp4-handler': /\.(mp4|mov|m4v)$/i } as const
+function canExtractText(kind: keyof typeof TEXT_EXTRACTION_CONTAINERS, fileName: string): boolean {
+  return TEXT_EXTRACTION_CONTAINERS[kind].test(fileName)
+}
+
 export async function inspectContainer(file: File): Promise<ContainerInspection> {
   const input = openInput(file)
   try {
@@ -111,7 +117,7 @@ export async function inspectContainer(file: File): Promise<ContainerInspection>
             codecLabel: t.codecId || '未知轨道',
             language: t.language, name: t.name,
             detail: t.kind==='subtitle'&&t.codecId==='S_TEXT/ASS'?'ASS 文本及样式：可提取 ASS，不含附件字体':t.codecId==='S_TEXT/UTF8'&&t.kind==='subtitle'?'内嵌 UTF-8 文本：可独立提取 VTT，暂不复制封装':'其他字幕或轨道：当前不支持',
-            selectable: t.kind==='subtitle'&&['S_TEXT/UTF8','S_TEXT/ASS'].includes(t.codecId),
+            selectable: canExtractText('mkv', file.name) && t.kind==='subtitle'&&['S_TEXT/UTF8','S_TEXT/ASS'].includes(t.codecId),
           })
         }
         if (unsupported.length) warnings.push('检测到当前无法复制的内嵌字幕或其他轨道；处理前必须确认不保留。')
@@ -120,7 +126,7 @@ export async function inspectContainer(file: File): Promise<ContainerInspection>
       if (mkv.chapters) warnings.push('检测到章节；此版本重封装不会保留章节。')
     }
     if (/\.(mp4|mov|m4v|m4a)$/i.test(file.name)) {
-    try{const handlers=await inspectMp4Handlers(file),textTracks=await listMp4TextTracks(file);for(const [i,handler] of handlers.entries())if(handler!=='vide'&&handler!=='soun')result.push({id:'mp4-handler:'+i,kind:'subtitle',codec:handler,codecLabel:handler,language:'und',name:'',detail:textTracks.includes(i)?'tx3g 文本：可提取 VTT（不保留样式）':'内嵌字幕或其他轨道：尚不能复制',selectable:textTracks.includes(i)});if(handlers.some(h=>h!=='vide'&&h!=='soun'))warnings.push('MP4 包含尚不支持的内嵌字幕或其他轨道，重封装不会保留。')}
+    try{const handlers=await inspectMp4Handlers(file),textTracks=await listMp4TextTracks(file);for(const [i,handler] of handlers.entries())if(handler!=='vide'&&handler!=='soun')result.push({id:'mp4-handler:'+i,kind:'subtitle',codec:handler,codecLabel:handler,language:'und',name:'',detail:textTracks.includes(i)?'tx3g 文本：可提取 VTT（不保留样式）':'内嵌字幕或其他轨道：尚不能复制',selectable:canExtractText('mp4-handler',file.name)&&textTracks.includes(i)});if(handlers.some(h=>h!=='vide'&&h!=='soun'))warnings.push('MP4 包含尚不支持的内嵌字幕或其他轨道，重封装不会保留。')}
     catch{warnings.push('无法独立验证 MP4 轨道表，请谨慎处理。')}
   }
     if (!Number.isFinite(duration) || duration <= 0) warnings.push('媒体时长无法确认，请谨慎操作。')

@@ -51,7 +51,7 @@ const shownCuts=computed(()=>p.cuts.map(t=>({key:t,time:drag.value?.kind==='cut'
   <button class="secondary-button fs-snap-toggle" :aria-pressed="snap" aria-label="关键帧吸附" @click="snap=!snap"><Magnet :size="15"/><span>吸附</span></button>
   <button v-if="mode==='split'" class="secondary-button" :disabled="disabled||!keys.length" @click="emit('cut',time)">添加关键帧分割点</button>
  </div>
- <div class="fs-timeline-ruler" aria-hidden="true"><span v-for="t in ticks" :key="t" :style="{left:pos(t)+'%'}">{{span<6?t.toFixed(2)+'s':humanTime(t)}}</span></div>
+ <div class="fs-timeline-ruler" aria-hidden="true"><span v-for="t in ticks" :key="t" class="fs-tick" :class="{'fs-tick-end':pos(t)>99}" :style="{left:pos(t)+'%'}">{{span<6?t.toFixed(2)+'s':humanTime(t)}}</span></div>
  <div ref="track" class="fs-timeline-track" tabindex="0" role="group" aria-label="交互时间轴" @keydown="keydown" @wheel="wheel" @pointerdown="down($event)" @pointermove="move" @pointerup="up" @pointercancel="drag=null" @lostpointercapture="drag=null">
   <div class="fs-timeline-thumbs"><img v-for="t in thumbs" :key="t.name" :src="t.url" :alt="humanTime(t.timestamp)" :style="{left:pos(t.timestamp)+'%'}" draggable="false"/></div>
   <div v-if="mode==='frames'" class="fs-timeline-range" :style="{left:Math.max(0,pos(rangeStart))+'%',width:Math.max(0,Math.min(100,pos(rangeEnd))-Math.max(0,pos(rangeStart)))+'%'}"/>

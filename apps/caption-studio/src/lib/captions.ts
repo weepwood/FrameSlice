@@ -22,7 +22,8 @@ export const fmt = (seconds: number, format: 'srt' | 'vtt' = 'srt'): string => {
   const d = (n: number, width=2) => String(n).padStart(width, '0');
   return `${d(Math.floor(ms / 3600000))}:${d(Math.floor(ms / 60000) % 60)}:${d(Math.floor(ms / 1000) % 60)}${format==='srt'?',':'.'}${d(ms%1000,3)}`;
 };
-export const shortTime = (s: number) => `${Math.floor(Math.max(s,0)/60).toString().padStart(2,'0')}:${(Math.max(s,0)%60).toFixed(1).padStart(4,'0')}`;
+/** Rounds to a tenth of a second before splitting, so 59.96 shows 01:00.0 and never 00:60.0. */
+export const shortTime = (s: number) => {const t=Math.floor(Math.max(s,0)*10+0.5)/10;return `${Math.floor(t/60).toString().padStart(2,'0')}:${(t%60).toFixed(1).padStart(4,'0')}`};
 export function parseTime(raw: string): number {
   const v=raw.trim().replace(',', '.');
   if (/^\d+(?:\.\d+)?$/.test(v)) return Number(v);
@@ -49,8 +50,10 @@ export function parseSubtitles(raw: string): Cue[] {
   }
   return sorted(out);
 }
-export const toSRT=(cues:Cue[])=>sorted(cues).filter(c=>c.end>c.start&&c.text.trim()).map((c,i)=>`${i+1}\n${fmt(c.start)} --> ${fmt(c.end)}\n${c.text.trim()}\n`).join('\n');
-export const toVTT=(cues:Cue[])=>`WEBVTT\n\n${sorted(cues).filter(c=>c.end>c.start&&c.text.trim()).map(c=>`${fmt(c.start,'vtt')} --> ${fmt(c.end,'vtt')}\n${c.text.trim()}\n`).join('\n')}`;
+/** SRT and WebVTT end a cue at a blank line; an empty line typed inside a cue would cut off everything after it. */
+export const exportText=(c:Cue)=>c.text.trim().replace(/\s*\n\s*\n/g,'\n');
+export const toSRT=(cues:Cue[])=>sorted(cues).filter(c=>c.end>c.start&&c.text.trim()).map((c,i)=>`${i+1}\n${fmt(c.start)} --> ${fmt(c.end)}\n${exportText(c)}\n`).join('\n');
+export const toVTT=(cues:Cue[])=>`WEBVTT\n\n${sorted(cues).filter(c=>c.end>c.start&&c.text.trim()).map(c=>`${fmt(c.start,'vtt')} --> ${fmt(c.end,'vtt')}\n${exportText(c)}\n`).join('\n')}`;
 export const lintCue=(c:Cue,next?:Cue): Issue[]=>{
   const issues:Issue[]=[];const duration=c.end-c.start;
   if(!c.text.trim())issues.push('empty');

@@ -176,6 +176,20 @@
 .fs-timeline-ruler span {position:absolute;top:2px;transform:translateX(-50%);white-space:nowrap}
 .fs-timeline-ruler span:first-child {transform:none}
 .fs-timeline-ruler span:after {content:"";display:block;height:5px;width:1px;background:var(--fs-muted);margin:2px auto 0}
+/* The last tick sits on the right edge; right-align it so its label is not clipped. */
+.fs-timeline-ruler span.fs-tick-end {transform:translateX(-100%);text-align:right}
+.fs-timeline-ruler span.fs-tick-end:after {margin-right:0}
+/* Touch: on phones the icon-sized controls keep a hit area of at least 36px. */
+@media(max-width:800px) {
+ .fs-workbench .fs-number-group .fs-number-step {width:36px;flex-basis:36px;min-height:40px}
+ .fs-workbench .fs-library-row button, .fs-workbench .file-remove {min-width:36px;min-height:36px}
+ .fs-workbench .fs-sidebar-github {width:36px;height:36px;margin:-5px}
+ .fs-workbench .fs-range-handle {min-width:24px}
+ .fs-workbench input[type=range] {min-height:28px}
+ /* Two wider steppers no longer fit beside each other; the start/end pair wraps instead of clipping. */
+ .fs-workbench .range-control {flex-wrap:wrap;row-gap:8px}
+ .fs-workbench .range-control .fs-number-field {flex:1 1 124px;width:auto}
+}
 .fs-workbench .fs-timeline-track {height:76px;border-radius:3px;cursor:crosshair}
 .fs-timeline-track .fs-timeline-key {background:#a9bbd3;opacity:.8}
 .fs-timeline-track .fs-timeline-cut {background:#ef8e5b}

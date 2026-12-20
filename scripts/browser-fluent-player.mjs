@@ -17,7 +17,8 @@ try{
   await video.evaluate(v=>v.readyState>=1?Promise.resolve():new Promise((resolve,reject)=>{v.addEventListener('loadedmetadata',resolve,{once:true});v.addEventListener('error',reject,{once:true})}));
   const bar=player.locator('.fs-player-controls');const p=await player.boundingBox(),b=await bar.boundingBox();
   if(Math.abs(b.width-p.width)>2||b.height>105)throw Error('player toolbar size '+JSON.stringify({p,b}));
-  if(await player.evaluate(el=>!!el.closest('.caption-editor-layout'))&&Math.abs(b.y+b.height-p.y-p.height)>2)throw Error('caption toolbar not docked '+JSON.stringify({p,b}));
+  // Every player docks its toolbar at the bottom; a mid-picture toolbar covered the source video before.
+  if(Math.abs(b.y+b.height-p.y-p.height)>2)throw Error('player toolbar not docked '+JSON.stringify({p,b}));
   await player.locator('media-seek-forward-button').click();
   await video.evaluate(v=>v.seeking?new Promise(resolve=>v.addEventListener('seeked',resolve,{once:true})):Promise.resolve());
   if(await video.evaluate(v=>v.currentTime)<4.9)throw Error('seek forward failed');

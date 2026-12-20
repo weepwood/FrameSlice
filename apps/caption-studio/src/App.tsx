@@ -316,16 +316,22 @@ export default function App({embedded=false}:{embedded?:boolean}={}){
       const path=e.composedPath();
       if(!hydrated||e.defaultPrevented||e.isComposing||!shell.current||!path.includes(shell.current))return;
       const interactive=path.some(node=>node instanceof Element&&node.matches('textarea,input,select,button,a,[contenteditable],[role=button],[role=checkbox],[role=slider],[role=combobox],[role=tab],[role=menuitem],[role=option]'));
+      // Undo/redo also works while a button or tab has focus; only text entry keeps the browser's own undo.
+      const typing=path.some(node=>node instanceof Element&&node.matches('textarea,input,select,[contenteditable],[role=textbox],[role=combobox]'));
       if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){
         e.preventDefault();setTab('cues');setOnlyIssues(false);setIssueKind('all');
         window.requestAnimationFrame(()=>searchInput.current?.focus());return;
       }
       if(e.key==='Escape'&&shortcutsOpen){setShortcutsOpen(false);return;}
+      if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){
+        if(typing||shortcutsOpen)return;
+        e.preventDefault();if(e.shiftKey)redo();else undo();return;
+      }else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='y'){
+        if(typing||shortcutsOpen)return;
+        e.preventDefault();redo();return;
+      }
       if(interactive||shortcutsOpen)return;
       if(e.key==='?'){e.preventDefault();setShortcutsOpen(true);return;}
-      if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){
-        e.preventDefault();if(e.shiftKey)redo();else undo();
-      }else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redo()}
       else if(e.code==='Space'||e.key.toLowerCase()==='k'){e.preventDefault();play()}
       else if(e.key.toLowerCase()==='j'){e.preventDefault();seek(time-5)}
       else if(e.key.toLowerCase()==='l'){e.preventDefault();seek(time+5)}
@@ -447,7 +453,8 @@ export default function App({embedded=false}:{embedded?:boolean}={}){
               {transcriber.state.phase==='loading'&&<div className="task-status"><LoaderCircle className="spin" size={15}/>正在准备模型 {Math.round(transcriber.state.progress)}% <CaptionProgress value={transcriber.state.progress} label="转录进度"/></div>}
               {transcriber.state.phase==='extracting'&&<div className="task-status"><LoaderCircle className="spin" size={15}/>正在从媒体分段提取音轨 · {Math.round(transcriber.state.progress)}% <CaptionProgress value={transcriber.state.progress} label="转录进度"/></div>}
               {transcriber.state.phase==='running'&&<div className="task-status"><LoaderCircle className="spin" size={15}/>正在使用 {transcriber.state.device==='webgpu'?'WebGPU':'WASM'} 分段识别 · {Math.round(transcriber.state.progress)}% · {transcriber.state.segments} 段完成 <CaptionProgress value={transcriber.state.progress} label="转录进度"/> {transcriber.state.partial&&<span className="transcript-snippet">{transcriber.state.partial}</span>}</div>}
-              {transcriber.state.phase==='done'&&<div className="task-status done"><Check size={15}/>处理完成 · {transcriber.state.segments} 个识别分段 · {transcriber.state.seconds.toFixed(1)} 秒</div>}
+              {transcriber.state.phase==='done'&&transcriber.state.segments===0&&<div className="task-status failed"><AlertTriangle size={15}/>未检测到语音，未生成字幕 · {transcriber.state.seconds.toFixed(1)} 秒。请确认视频含有人声音轨，或更换识别语言/模型后重试</div>}
+              {transcriber.state.phase==='done'&&transcriber.state.segments>0&&<div className="task-status done"><Check size={15}/>处理完成 · {transcriber.state.segments} 个识别分段 · {transcriber.state.seconds.toFixed(1)} 秒</div>}
               {transcriber.state.phase==='error'&&<div className="task-status failed"><AlertTriangle size={15}/>{transcriber.state.message}</div>}
             </section>
             </Tabs.Panel>
