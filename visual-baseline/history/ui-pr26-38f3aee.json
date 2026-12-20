@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "chrome": "158.0.8127.88",
+  "commit": "8b317174505ba9c26d2912ff7ba9cb32d1d6e689",
+  "images": [
+    {
+      "name": "split-light-1440.png",
+      "sha256": "950ce92f922605cfa9ddac1f5fa12cefd7fe51a105b5d0f2f7019ebe7db99e13",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "name": "frames-light-1440.png",
+      "sha256": "7b4f22bc07db6109573e0ab84e8a788d4372ecfafb2b42bed70df419874e9ed9",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "name": "captions-light-1440.png",
+      "sha256": "f6acb81378255252379ea7450bdb15dd861935cec9e75a9bb92240b4bfd06d1d",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "name": "jobs-light-1440.png",
+      "sha256": "0c1759fb561bde2e375d42f24051c23d3acc21819ce4fb342dcf94a28915f1a2",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "name": "split-dark-1440.png",
+      "sha256": "ecd8edc2354d0bd9a2dd9b39a6b5a19d49f593fffae61f8414a032a66efb8e29",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "name": "frames-dark-1440.png",
+      "sha256": "c68a39144226b51697fd9846acb77779a3ecef9d5e69db3430d8fb5144efcf6e",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "name": "captions-dark-1440.png",
+      "sha256": "7a4695df2d0e8e00732a88b5c884bce0789cf01ecd54a65912c86cd3b57adfe8",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "name": "jobs-dark-1440.png",
+      "sha256": "de997a649f3fb086b8dc197d6619e22c2f80127842c0130466103e3bb4e68966",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "name": "split-light-390.png",
+      "sha256": "f286d677ac1422eebd81815e221ae70bcb53e2015564d166ac9455cdf8e06c1a",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "name": "frames-light-390.png",
+      "sha256": "173659b4c477d1c638dfc1c8f2744bfa07d361f68b0c923390aa40f5d1273687",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "name": "captions-light-390.png",
+      "sha256": "1d77e32d11a86280c4428485f226adfcffe62d9a3b97505e98b0a28a4f1a1b69",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "name": "jobs-light-390.png",
+      "sha256": "97c6ef8437a31b68522fe4d87ef3d99ea311251aad43106d772d5d5fdba8cbb7",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "name": "split-dark-390.png",
+      "sha256": "6d0fd4b6774fd29855c54afa6d653cadd71ecd58b6a322941db6349ddff23996",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "name": "frames-dark-390.png",
+      "sha256": "bb4643e390ceb3c0b797534b64ce60f2362ccd2e189a28cd5ecd05f5294c09ff",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "name": "captions-dark-390.png",
+      "sha256": "f1717a37de44724e7f06231014c177f207effa3e3f5e67731ae16555ad26b0d4",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "name": "jobs-dark-390.png",
+      "sha256": "4e9617f37b6624e47f8ecc459eb5eef0066f45eed71e9d9ea93c14b16bfd6cd2",
+      "width": 390,
+      "height": 844
+    }
+  ],
+  "head": "38f3aeed439a9b238d3f2b418d509bdb5b684c5a",
+  "runId": 45661013511,
+  "runAttempt": 1,
+  "artifactId": 15046500709,
+  "artifactDigest": "sha256:f21ac41e6aefb8d8205f4f01070be012098dbae0780b40ae24ea9f4286b1726f",
+  "releaseTag": "v1.2.1",
+  "assetName": "visual-baseline-v1.2.1.zip",
+  "reviewedOn": "2026-11-26",
+  "scope": "正式Linux Chrome158.0.8127.88四工作区双主题1440×900/390×844 16图；原始ZIP摘要及逐图SHA256尺寸独立核验，实际审阅16图、已导入字幕及真实媒体播放器/波形。4张字幕图变动8.65–18.56%，其余12图最大0.0231%，符合计划内全宽时间轴重构。短屏辅助面板仍需滚动，动态存储洋红为测试遮罩，蓝色视频为合成夹具。CSS治理前后本地16图最大差异0%，升版后最大0.00973%；正式新提交仍需2%门禁与短样本性能复验，归档V1.2.0。"
+}

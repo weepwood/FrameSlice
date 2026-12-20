@@ -15,8 +15,9 @@
 - 本地验证：94 项单测、生产构建、CSS 检查与 gzip 预算、`browser-ai-real.mjs`（passed）、16 个 Chrome 浏览器脚本全部通过，详见 REAL_BROWSER_TESTS.md「2026-12-20 本地复核」。
 
 ### 待办与未验收
-- [ ] 预览播放器与数值格式的界面改动会使 `visual-baseline` 的分割/抽帧截图超过 2% 像素门禁：需人工审核后更新基线，禁止自动覆盖；Firefox/WebKit 上的贴底与宽高比未实测。
-- [ ] 本轮改动的正式 CI：Linux Chrome 全套、Firefox/WebKit、资源循环、视觉候选审核与新基线（本地仅 Windows Chrome 单引擎）。
+- [x] 视觉基线已于 2026-12-21 人工审核并更新（PR #26，Chrome 159.0.8154.112，artifact 17372571057）：空状态 16 图与旧基线逐图对比，桌面 8 图各 0.002%，移动 8 图 0.103%–0.406%，差异仅为版本号与窄屏步进按钮加宽；旧清单归档 `visual-baseline/history/ui-pr26-38f3aee.json`，原 Release 资产不覆盖。
+- [ ] Firefox/WebKit 上的播放器贴底与宽高比未实测（CI 在这两个引擎上不运行播放器贴底断言）。
+- [x] 本轮改动的正式 CI：Linux Chrome 全套、Firefox/WebKit（Firefox 141 / WebKit 26）、资源循环、真实 Whisper/烧录、真实编码均通过（运行 50641138157）；视觉候选已审核并锁定新基线。
 - [ ] 显式 WebGPU 后端与 Firefox/WebKit 上的同源 ORT 运行时加载未实测；「自动（GPU 优先）」与 CPU 已在本地 Chrome 通过。
 - [ ] 用户自选字体烧录：`FontName` 固定为 `Noto Sans CJK SC`，与字体内部家族名是否匹配未用真实 libass 渲染确认。
 - [ ] 已完成任务的续作会话在清除历史前仍留在 IndexedDB（含源指纹与输出摘要）：这是有意保留，「重新关联并重试」复用同一会话只补生成缺失输出，不能在成功后自动删除。

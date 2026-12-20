@@ -1,112 +1,112 @@
 {
   "schema": 1,
-  "chrome": "158.0.8127.88",
-  "commit": "8b317174505ba9c26d2912ff7ba9cb32d1d6e689",
+  "chrome": "159.0.8154.112",
+  "head": "c38ef663ecb0b4ff059caa501d7824db6f8ffe24",
+  "commit": "f0a3e161c2301ab884cc816f567707de3f70ca15",
   "images": [
     {
       "name": "split-light-1440.png",
-      "sha256": "950ce92f922605cfa9ddac1f5fa12cefd7fe51a105b5d0f2f7019ebe7db99e13",
+      "sha256": "89eb1c70947c8424fe522f3880f23447e04a08545b04bc06b79cbff7472fc020",
       "width": 1440,
       "height": 900
     },
     {
       "name": "frames-light-1440.png",
-      "sha256": "7b4f22bc07db6109573e0ab84e8a788d4372ecfafb2b42bed70df419874e9ed9",
+      "sha256": "7807ad7f43611b4fec06a0ca15a861c8aa02318903e4cc33990d25e211208b13",
       "width": 1440,
       "height": 900
     },
     {
       "name": "captions-light-1440.png",
-      "sha256": "f6acb81378255252379ea7450bdb15dd861935cec9e75a9bb92240b4bfd06d1d",
+      "sha256": "3177807b784ad2814ea0c71044d46443a6363a77d76b68936157e327eb73d8a4",
       "width": 1440,
       "height": 900
     },
     {
       "name": "jobs-light-1440.png",
-      "sha256": "0c1759fb561bde2e375d42f24051c23d3acc21819ce4fb342dcf94a28915f1a2",
+      "sha256": "4286bcdfd9dbdedcf6f28023477493f8fe1098e40f42cd0f37088e280c5eff17",
       "width": 1440,
       "height": 900
     },
     {
       "name": "split-dark-1440.png",
-      "sha256": "ecd8edc2354d0bd9a2dd9b39a6b5a19d49f593fffae61f8414a032a66efb8e29",
+      "sha256": "26e602807c3cf81b01f8ff0745a9600281c48f7674d2047d9d29e4b05a5f5d39",
       "width": 1440,
       "height": 900
     },
     {
       "name": "frames-dark-1440.png",
-      "sha256": "c68a39144226b51697fd9846acb77779a3ecef9d5e69db3430d8fb5144efcf6e",
+      "sha256": "02d90ac93d0402938e8424b0e980d9d94091aaf5c965ab5b8235804542fb5bfe",
       "width": 1440,
       "height": 900
     },
     {
       "name": "captions-dark-1440.png",
-      "sha256": "7a4695df2d0e8e00732a88b5c884bce0789cf01ecd54a65912c86cd3b57adfe8",
+      "sha256": "fbc7358fd5600e4aecb8f47f4c13b7b2bd1da2131637ee3fcf915e93a0e214b0",
       "width": 1440,
       "height": 900
     },
     {
       "name": "jobs-dark-1440.png",
-      "sha256": "de997a649f3fb086b8dc197d6619e22c2f80127842c0130466103e3bb4e68966",
+      "sha256": "d62e28b4c858374604a3ffe9fd0b5d431608a025db2a5ad1371251d11e635c69",
       "width": 1440,
       "height": 900
     },
     {
       "name": "split-light-390.png",
-      "sha256": "f286d677ac1422eebd81815e221ae70bcb53e2015564d166ac9455cdf8e06c1a",
+      "sha256": "944e7d5c6727f59b44a52c4dddc06fdddfd6281840205259cef6581d08132d90",
       "width": 390,
       "height": 844
     },
     {
       "name": "frames-light-390.png",
-      "sha256": "173659b4c477d1c638dfc1c8f2744bfa07d361f68b0c923390aa40f5d1273687",
+      "sha256": "6b5db71b61e8b26dbd7c47a39bc947dfbb4923c0702029702902b53b640e9520",
       "width": 390,
       "height": 844
     },
     {
       "name": "captions-light-390.png",
-      "sha256": "1d77e32d11a86280c4428485f226adfcffe62d9a3b97505e98b0a28a4f1a1b69",
+      "sha256": "dd829c5ea8e63ce91739c9621fbc7c9d5ceeadac77da6f5b788853013a4460de",
       "width": 390,
       "height": 844
     },
     {
       "name": "jobs-light-390.png",
-      "sha256": "97c6ef8437a31b68522fe4d87ef3d99ea311251aad43106d772d5d5fdba8cbb7",
+      "sha256": "70049d919d237de423ea44b5306aafb5745e56978fd7a940d8ceef191a120092",
       "width": 390,
       "height": 844
     },
     {
       "name": "split-dark-390.png",
-      "sha256": "6d0fd4b6774fd29855c54afa6d653cadd71ecd58b6a322941db6349ddff23996",
+      "sha256": "49fcac47ccac0b72f7f6ae36fc80db56a934c70097f9bef4a5dcc2428c06cefc",
       "width": 390,
       "height": 844
     },
     {
       "name": "frames-dark-390.png",
-      "sha256": "bb4643e390ceb3c0b797534b64ce60f2362ccd2e189a28cd5ecd05f5294c09ff",
+      "sha256": "6e0901a585151d6676fe313502b60b6d736cb94a0e378caff04b4115c4dcb4a5",
       "width": 390,
       "height": 844
     },
     {
       "name": "captions-dark-390.png",
-      "sha256": "f1717a37de44724e7f06231014c177f207effa3e3f5e67731ae16555ad26b0d4",
+      "sha256": "296d1352ad90b789adee66ddd21bcd5c0237e1996a48127e6fc4122ba9d4fed7",
       "width": 390,
       "height": 844
     },
     {
       "name": "jobs-dark-390.png",
-      "sha256": "4e9617f37b6624e47f8ecc459eb5eef0066f45eed71e9d9ea93c14b16bfd6cd2",
+      "sha256": "7b3b806ffc9541cb4870b49236de925aee09ba3115e0401189f9bdbc05436425",
       "width": 390,
       "height": 844
     }
   ],
-  "head": "38f3aeed439a9b238d3f2b418d509bdb5b684c5a",
-  "runId": 45661013511,
+  "runId": 50641138157,
   "runAttempt": 1,
-  "artifactId": 15046500709,
-  "artifactDigest": "sha256:f21ac41e6aefb8d8205f4f01070be012098dbae0780b40ae24ea9f4286b1726f",
+  "artifactId": 17372571057,
+  "artifactDigest": "sha256:eeb0b88ac82d6ab1426d70e7a331d02dca7b0965042bcb3fe4c8e2076a1dd817",
   "releaseTag": "v1.2.1",
-  "assetName": "visual-baseline-v1.2.1.zip",
-  "reviewedOn": "2026-11-26",
-  "scope": "正式Linux Chrome158.0.8127.88四工作区双主题1440×900/390×844 16图；原始ZIP摘要及逐图SHA256尺寸独立核验，实际审阅16图、已导入字幕及真实媒体播放器/波形。4张字幕图变动8.65–18.56%，其余12图最大0.0231%，符合计划内全宽时间轴重构。短屏辅助面板仍需滚动，动态存储洋红为测试遮罩，蓝色视频为合成夹具。CSS治理前后本地16图最大差异0%，升版后最大0.00973%；正式新提交仍需2%门禁与短样本性能复验，归档V1.2.0。"
+  "assetName": "visual-baseline-ui-pr26-c38ef66.zip",
+  "reviewedOn": "2026-12-21",
+  "scope": "正式Linux Chrome159.0.8154.112四工作区双主题1440×900/390×844 16图；artifact 17372571057原始ZIP及16张PNG SHA256/尺寸独立核验。与v1.2.1旧基线逐图像素对比：桌面8图各0.002%（25–28px），移动8图0.103%–0.406%；差异仅为侧栏版本号v1.2.0→v1.2.1及窄屏数值步进按钮加宽，均属计划内改动，无布局回归。空状态16图不含播放器/结果卡片，相关改动由真实Chrome测量与16个浏览器脚本覆盖。16图均在2%门禁内；旧清单归档visual-baseline/history/ui-pr26-38f3aee.json，原Release资产不覆盖。"
 }
