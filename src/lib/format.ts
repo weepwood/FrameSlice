@@ -21,6 +21,22 @@ export function baseName(name: string): string {
   return safeStem(name)
 }
 
+/** Smallest split target the planner accepts (32 MiB). */
+export const MIN_SPLIT_BYTES = 32 * 1024 * 1024
+export type SizeUnit = 'GB' | 'GiB'
+/** Rounds rather than floors: a stored target restored as GB must reproduce the same bytes, or resume refuses it. */
+export function sizeToBytes(value: number, unit: SizeUnit): number {
+  return Math.round(value * (unit === 'GiB' ? 1024 ** 3 : 1000 ** 3))
+}
+/** Smallest value the size field may hold, so the field minimum always passes validation. */
+export function minSplitSize(unit: SizeUnit): number {
+  return unit === 'GiB' ? 0.032 : MIN_SPLIT_BYTES / 1e9
+}
+/** True when a value in this unit meets the planner minimum. */
+export function isValidSplitSize(value: number, unit: SizeUnit): boolean {
+  return Number.isFinite(value) && sizeToBytes(value, unit) >= MIN_SPLIT_BYTES
+}
+
 export function fileTime(seconds: number): string {
   const whole = Math.floor(seconds)
   const milliseconds = Math.round((seconds - whole) * 1000)

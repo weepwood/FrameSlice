@@ -7,14 +7,14 @@ import SidebarStatus from './components/SidebarStatus.vue'
 import JobStatus from './components/JobStatus.vue'
 import { ChevronDown, ListChecks, FileVideo } from 'lucide-vue-next'
 import WorkbenchNumber from "./components/WorkbenchNumber.vue"
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   ArrowDownToLine, ArrowRight, BadgeCheck, Check, CircleHelp, Clock3,
   Subtitles, PackageOpen, Folder, FolderOpen, Image as ImageIcon, Info, Layers2,
   PauseCircle, Play, RotateCcw, Scissors, ShieldCheck, SlidersHorizontal,
   Upload, X, AlertTriangle, Film, PanelRight,
 } from 'lucide-vue-next'
-import { humanBytes, humanTime, plannedFrameCount, friendlyError, baseName } from './lib/format'
+import { humanBytes, humanTime, plannedFrameCount, friendlyError, baseName, sizeToBytes, minSplitSize, isValidSplitSize } from './lib/format'
 import type { VideoInfo } from './lib/media'
 import type { FramePreview, FrameSnapshot, FrameFormat, FrameWidth, FrameStrategy } from './lib/frames'
 import type { SplitResult, SplitPlanEntry } from './lib/split'
@@ -41,8 +41,9 @@ import {version} from '../package.json'
 import JobCenter from './components/JobCenter.vue'
 import { workspace } from './core/workspace'
 import type { MediaJob, RetryParameters } from './core/workspace'
-import { createResumeSession,loadResumeSession,authorizeResumeFolder } from './core/resume'
+import { createResumeSession,loadResumeSession,authorizeResumeFolder,forgetResumeSessions } from './core/resume'
 import type { ResumeSession } from './core/resume'
+import { loadBatch } from './core/batch-journal'
 import {nearestKey} from './lib/timeline-index.mjs'
 import { sampleFingerprint } from './core/source-identity'
 
@@ -118,6 +119,8 @@ const currentAbort = ref<AbortController | null>(null)
 const splitStrategy = ref<'size' | 'duration'>('size')
 const manualCuts=ref<number[]>([])
 const frameStrategy=ref<FrameStrategy>('interval')
+// extractFrames only retries missed timestamps for the plain interval strategy (see lib/frames.ts).
+const retriesMissedFrames=computed(()=>frameStrategy.value==='interval'&&!deduplicate.value)
 const deduplicate=ref(false)
 const candidateCount=ref(3),minSharpness=ref(0),sceneThreshold=ref(.24)
 const filteredCount=ref(0)
@@ -132,6 +135,16 @@ const actionInToolbar=computed(()=>Boolean(actionTarget.value&&wideLayout.value&
 const settingsInInspector=computed(()=>Boolean(settingsTarget.value&&wideLayout.value&&inspectorOpen.value&&!showJobs.value&&mode.value!=='captions'&&!(mode.value==='split'&&videoTool.value==='container')))
 const previewVideo=ref<HTMLVideoElement|null>(null)
 const playerReady=ref(false)
+// A finished job is otherwise invisible below the first screen; bring its result into view once.
+const statusCard=ref<HTMLElement|null>(null)
+watch(status,value=>{
+ if(value!=='done'&&value!=='error')return
+ void nextTick(()=>{const el=statusCard.value;if(!el)return;const r=el.getBoundingClientRect()
+  if(r.top>=0&&r.bottom<=window.innerHeight)return
+  el.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})})
+})
+// Portrait video keeps the height cap and shrinks in width instead of sitting in a 16:9 letterbox.
+const playerStyle=computed(()=>{const w=info.value?.width,h=info.value?.height;if(!w||!h||!Number.isFinite(w/h))return undefined;const ratio=w/h;return {'--fs-media-ratio':String(ratio),...(ratio<1?{'--fs-media-width':'calc(clamp(220px,46vh,440px) * var(--fs-media-ratio))'}:{})} as Record<string,string>})
 const playerFailed=ref(false)
 watch(videoUrl,async url=>{
  if(!url)return
@@ -159,7 +172,7 @@ const imageFormat = ref<FrameFormat>('image/jpeg')
 const imageWidth = ref<FrameWidth>(1920)
 const jpegQuality = ref(0.9)
 
-const targetBytes = computed(() => Math.floor(size.value * (sizeUnit.value === 'GiB' ? 1024 ** 3 : 1000 ** 3)))
+const targetBytes = computed(() => sizeToBytes(size.value, sizeUnit.value))
 const currentPlanKey=computed(()=>JSON.stringify([file.value?.name,file.value?.size,file.value?.lastModified,splitStrategy.value,targetBytes.value,splitMinutes.value,manualCuts.value]))
 const visiblePlan=computed(()=>planKey.value===currentPlanKey.value?splitPlan.value:[])
 const estimatedParts = computed(() => {
@@ -412,10 +425,17 @@ async function relinkRetry(event:Event){
     retryNotice.value=resumeSession.value?'已恢复参数与原目录引用，点击开始后验证完整源文件和历史输出。':'已恢复参数；请选择新目录重新处理。'
   }catch(e){retryNotice.value=friendlyError(e)}
 }
+// Checkpoints go first: a locked session aborts the whole clear, so no job loses its resume record.
+async function clearJobHistory(){
+  const keep=[...(loadBatch()?.sessions??[])];if(resumeSession.value)keep.push(resumeSession.value.id)
+  const ids=workspace.clearableResumeIds(keep)
+  try{for(let i=0;i<ids.length;i+=50)await forgetResumeSessions(ids.slice(i,i+50))}catch(e){errorText.value='历史未清理：'+friendlyError(e);return}
+  workspace.clearHistory()
+}
 async function start() {
   if (!file.value || !info.value || planning.value || status.value === 'running') return
   if(outputLimit.value){errorText.value=outputLimit.value;return}
-  if (mode.value === 'split' && splitStrategy.value === 'size' && (!Number.isFinite(size.value) || targetBytes.value < 32 * 1024 * 1024)) {
+  if (mode.value === 'split' && splitStrategy.value === 'size' && !isValidSplitSize(size.value, sizeUnit.value)) {
     errorText.value = '分割大小至少为 32 MB。'; return
   }
   if (mode.value === 'split' && splitStrategy.value === 'duration' &&
@@ -498,7 +518,8 @@ async function start() {
       onFiltered:()=>filteredCount.value++,
       onPlan: entries=>{splitPlan.value=entries;planKey.value=currentPlanKey.value},
       })
-      if(missedFrames.value.length)ctx.partial('存在遗漏帧，已重试')
+      // Only the plain interval strategy retries; smart strategies report undecodable candidates as they are.
+      if(missedFrames.value.length)ctx.partial(retriesMissedFrames.value?'存在遗漏帧，已重试':'存在未解码的候选帧')
       return result
     },{fingerprint,parameters:retryParameters,resumeId})
     jobElapsedMs.value = summary.elapsedMs
@@ -633,7 +654,7 @@ onBeforeUnmount(() => {
       <WorkspaceHeader :title="pageDescriptor.title" :description="pageDescriptor.description" :icon="pageDescriptor.icon">
         <WorkbenchButton v-if="wideLayout&&!showJobs&&mode!=='captions'&&!(mode==='split'&&videoTool==='container')" :label="inspectorOpen?'隐藏检查器':'显示检查器'" :aria-pressed="inspectorOpen" class="fs-inspector-toggle" @click="inspectorOpen=!inspectorOpen;saveLayout()"><PanelRight :size="16"/><span>检查器</span></WorkbenchButton><div ref="actionTarget" class="fs-primary-target"></div>
       </WorkspaceHeader>
-      <JobCenter v-if="jobsVisited" v-show="showJobs" :jobs="recentJobs" :labels="jobLabels" :states="jobStates" @retry="job=>{showJobs=false;requestRetry(job)}" @clear="workspace.clearHistory()"/>
+      <JobCenter v-if="jobsVisited" v-show="showJobs" :jobs="recentJobs" :labels="jobLabels" :states="jobStates" @retry="job=>{showJobs=false;requestRetry(job)}" @clear="clearJobHistory"/>
       <div v-if="captionVisited" v-show="!showJobs && mode === 'captions'" class="caption-page fs-workspace-body">
         <CaptionWorkspace />
       </div>
@@ -666,7 +687,7 @@ onBeforeUnmount(() => {
           <div class="file-state"><span class="status-pill" :data-state="info?'ready':loading?'loading':'error'" role="status" :aria-label="info?'媒体已就绪':loading?'正在解析媒体':'媒体读取失败'"><Check v-if="info" :size="13"/><span v-else-if="loading" class="small-spinner"></span><X v-else :size="13"/>{{ info ? '已就绪' : loading ? '解析中' : '读取失败' }}</span><button type="button" :disabled="status === 'running'" class="file-remove" @click="clearFile" title="移除文件"><X :size="17"/></button></div>
         </section>
 
-        <section v-if="file&&info" class="fs-preview-panel" aria-label="视频预览"><div class="fs-preview-header"><h2>视频预览</h2><span>{{humanTime(timelineTime)}} / {{humanTime(info.duration)}}</span></div><media-controller class="fs-media-player" noautohide="" gesturesdisabled="" nohotkeys="" tabindex="0" aria-label="源媒体播放控制" @keydown="playerShortcut">
+        <section v-if="file&&info" class="fs-preview-panel" aria-label="视频预览"><div class="fs-preview-header"><h2>视频预览</h2><span>{{humanTime(timelineTime)}} / {{humanTime(info.duration)}}</span></div><media-controller class="fs-media-player" :style="playerStyle" noautohide="" gesturesdisabled="" nohotkeys="" tabindex="0" aria-label="源媒体播放控制" @keydown="playerShortcut">
 <video ref="previewVideo" :key="videoUrl" :src="videoUrl" slot="media" playsinline preload="metadata" :controls="!playerReady" aria-label="源视频播放器" @volumechange="e=>savePlayback(e.target as HTMLVideoElement)" @ratechange="e=>savePlayback(e.target as HTMLVideoElement)" @timeupdate="e=>{const v=e.target as HTMLVideoElement;if(Number.isFinite(v.currentTime))timelineTime=v.currentTime}" @loadedmetadata="e=>{restorePlayback(e.target as HTMLVideoElement);if(timelineTime>0)seekTimeline(timelineTime)}"/>
 <media-loading-indicator v-if="playerReady" slot="centered-chrome"></media-loading-indicator>
 <div v-if="playerReady" class="fs-player-controls" noautohide="">
@@ -729,7 +750,7 @@ onBeforeUnmount(() => {
           </div>
           <div v-if="splitStrategy === 'size'" class="config-row">
             <div class="setting-copy"><div class="setting-icon"><Layers2 :size="19"/></div><div><strong>单个文件大小</strong></div></div>
-            <div class="config-control"><WorkbenchNumber  v-model="size" :disabled="status === 'running'" :min="0.032" :step="0.1"   label="每份目标大小"/><WorkbenchSelect v-model="sizeUnit" label="单位" :disabled="status==='running'" :options="([{value:'GB',label:'GB'},{value:'GiB',label:'GiB'}] as const)"/></div>
+            <div class="config-control"><WorkbenchNumber  v-model="size" :disabled="status === 'running'" :min="minSplitSize(sizeUnit)" :step="0.1"   label="每份目标大小"/><WorkbenchSelect v-model="sizeUnit" label="单位" :disabled="status==='running'" :options="([{value:'GB',label:'GB'},{value:'GiB',label:'GiB'}] as const)"/></div>
           </div>
           <div v-else class="config-row">
             <div class="setting-copy"><div class="setting-icon"><Clock3 :size="19"/></div><div><strong>每段视频时长</strong></div></div>
@@ -780,7 +801,7 @@ onBeforeUnmount(() => {
 
         <section v-if="status !== 'idle'" class="result-section" aria-live="polite">
           <div class="step-head"><h2>任务结果</h2><span class="step-description">{{ status === 'running' ? '处理中' : status === 'done' ? '处理完毕' : '状态信息' }}</span></div>
-          <div class="status-card" :class="{ success: status === 'done', failure: status === 'error' }"><div class="status-card-head"><div class="status-icon"><BadgeCheck v-if="status === 'done'" :size="19"/><AlertTriangle v-else-if="status === 'error'" :size="19"/><CircleHelp v-else-if="status === 'canceled'" :size="19"/><RotateCcw v-else :size="19" class="rotating"/></div><div class="status-details"><strong>{{ status === 'running' ? '正在处理' : status === 'done' ? '任务完成' : status === 'canceled' ? '任务已取消' : '处理失败' }}</strong><span>{{ progressLabel }}</span></div><div class="status-percent">{{ progressPercent }}%</div></div><div class="progress-track"><div class="progress-fill" :style="{ width: `${progressPercent}%` }"></div></div><p v-if="lastJobFolder" class="output-path">保存目录：{{ lastJobFolder }}</p><p v-if="jobElapsedMs > 0" class="output-path">后台处理耗时：{{ (jobElapsedMs / 1000).toFixed(1) }} 秒</p><p v-if="errorText" class="status-error">{{ errorText }}</p><button v-if="status === 'error' || status === 'canceled'" type="button" class="text-button" @click="retry">重新配置任务 <ArrowRight :size="14"/></button></div>
+          <div ref="statusCard" class="status-card" :class="{ success: status === 'done', failure: status === 'error' }"><div class="status-card-head"><div class="status-icon"><BadgeCheck v-if="status === 'done'" :size="19"/><AlertTriangle v-else-if="status === 'error'" :size="19"/><CircleHelp v-else-if="status === 'canceled'" :size="19"/><RotateCcw v-else :size="19" class="rotating"/></div><div class="status-details"><strong>{{ status === 'running' ? '正在处理' : status === 'done' ? '任务完成' : status === 'canceled' ? '任务已取消' : '处理失败' }}</strong><span>{{ progressLabel }}</span></div><div class="status-percent">{{ progressPercent }}%</div></div><div class="progress-track"><div class="progress-fill" :style="{ width: `${progressPercent}%` }"></div></div><p v-if="lastJobFolder" class="output-path">保存目录：{{ lastJobFolder }}</p><p v-if="jobElapsedMs > 0" class="output-path">后台处理耗时：{{ (jobElapsedMs / 1000).toFixed(1) }} 秒</p><p v-if="errorText" class="status-error">{{ errorText }}</p><button v-if="status === 'error' || status === 'canceled'" type="button" class="text-button" @click="retry">重新配置任务 <ArrowRight :size="14"/></button></div>
           <MediaResults :parts="parts" :frames="frames" @save="savePreview"/>
           <div v-if="status === 'done' && (exportReportJson || frames.length)" class="fs-result-tools">
             <button v-if="exportReportJson" type="button" class="fs-tool-button" @click="downloadManifest">
@@ -793,7 +814,7 @@ onBeforeUnmount(() => {
             <span v-if="reportNotice" class="fs-result-note">{{ reportNotice }}</span>
           </div>
           <p v-if="filteredCount" class="fs-analysis-disclaimer">已主动过滤 {{filteredCount}} 张相似或无明显场景变化的候选画面，不计为遗漏。</p>
-          <p v-if="missedFrames.length" class="fs-analysis-warning">有 {{missedFrames.length}} 个时间点重试后仍无画面，详见 JSON 报告：{{missedFrames.slice(0,10).map(t=>t.toFixed(3)+'s').join('、')}}</p>
+          <p v-if="missedFrames.length" class="fs-analysis-warning">有 {{missedFrames.length}} 个时间点{{retriesMissedFrames?'重试后仍无画面':'未能解码出画面'}}，详见 JSON 报告：{{missedFrames.slice(0,10).map(t=>t.toFixed(3)+'s').join('、')}}</p>
           <p v-if="storyboardError" class="fs-analysis-warning">{{ storyboardError }}</p>
 
         </section>

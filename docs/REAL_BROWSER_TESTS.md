@@ -13,6 +13,19 @@
 ## AI 真实专项
 `.github/workflows/ai-real.yml` 在模型/烧录/CSP 高风险改动时运行，并支持手动触发。使用 espeak-ng 生成语音、FFmpeg 生成短 MP4；实际加载 Whisper Tiny English、WASM 推理、验证字幕词、检查浏览器缓存、重复推理、烧录并使用 ffprobe/ffmpeg 校验和解码。缓存存在并重复识别不等于完全离线成功；离线测试另行补充。需要 Hugging Face、CDN 网络及 Chrome 编解码能力，失败报告须保留。
 
+## 2026-12-20 本地复核（Windows 11，Chrome 159.0.8154.110，未发布改动）
+本轮改动（转录 Worker 改为同源 ONNX 运行时、字幕与分割缺陷修复）在本地用生产构建与 `npm run preview` 验证，**不是正式 CI 结果**：平台为 Windows、单引擎 Chrome，Linux Chrome 套件、Firefox/WebKit、视觉候选与新基线审核仍待正式 CI。
+
+- **ONNX 运行时来源**：改造前，转录 Worker 为 72,568,725 B，内含两份 26.9 MB 的 `asyncify.wasm`，运行时仍从 `cdn.jsdelivr.net` 下载 `ort-wasm-simd-threaded.asyncify.wasm`（传输 5,547,312 B）。改造后 Worker 为 886,373 B，`asyncify.wasm`（26,861,777 B）与 `.mjs` 从 `/FrameSlice/caption/ort/` 加载，HTTP 200、类型 `application/wasm`，无 jsDelivr 请求。同一段 10 秒语音、Whisper Tiny English、CPU/WASM：改造前后文本均为 “Hello World. This is a test of frames like subtitles. Hello World.”，耗时 15,249 ms → 11,215 ms（本地服务器，不含公网传输差异）。自动后端同样通过（无头软件渲染，54,382 ms）。
+- **`scripts/browser-ai-real.mjs`**：status=passed。首次识别 19,255 ms、缓存后 5,034 ms；H.264 烧录 58,721 B / 7.57 s，ffprobe 确认视频流、FFmpeg 完整解码成功；模型缓存清理前 7 项、清理后 0 项；无页面错误与失败请求。语音样本由 Windows 语音合成生成，非 espeak-ng。
+- **`browser-smoke.yml` 的 16 个 Chrome 脚本**（smoke、resume、batch-resume、history、caption-recovery、caption-conflict、caption-batch、media-lifecycle、timeline-professional、caption-layout、desktop-workbench、unified-workbench、fluent-player、player-fallback、fluent-cross、capability）全部通过。
+- **进度阶段与快捷键**：157 s 语音样本转录期间状态序列为「提取音轨 → 分段识别 → 完成」，首次识别后未再出现「提取音轨」；焦点在页签上时 Ctrl+Z 撤销最近一组字幕（64 → 58 条）、Ctrl+Shift+Z 恢复 64 条；文本框内 Ctrl+Z 仍为浏览器自身撤销。
+- **完成滚动与触控尺寸**：12 秒视频按 2 秒间隔抽帧完成后，页面滚动位置 0 → 1036px，结果卡片完整位于视口内。390×844 下改动前小于 32px 的控件：步进按钮 26px 宽、移除按钮 24×26、GitHub 链接 25×25、抽帧区间手柄 14px 宽、滑块 20px 高；改动后分别为 36px、36×26、36×36、24px、28px，起止时间输入折行为两行。16 个 Chrome 脚本全部重跑通过。触控尺寸仅用脚本测量，未在真实触屏设备上操作验证。
+- **预览播放器**：1440×900 下，960×540 视频的播放器为 856×414、画面铺满、控制条底边与播放器底边间距 0；360×640 竖屏视频收窄为 233×414 并居中（此前 856×414 的 16:9 容器内画面仅 233×414，控制条叠在画面中央）。1024×768 与 390×844 截图人工查看正常。16 个 Chrome 脚本在界面改动后全部重跑通过，`browser-fluent-player` 含新的全播放器贴底断言。未与 `visual-baseline` 做像素比较。
+- **清除结束记录与续作检查点**：连续完成三个启用续作的抽帧任务后，另一标签页持有其中一个续作锁时点击「清除结束记录」，提示「历史未清理：任务仍在执行，不能清除检查点」，三条记录均保留；释放锁后再次清除，两个独立任务的会话与输出检查点被删除，批次日志引用的会话及其 7 条输出检查点保留。`browser-history`、`browser-resume`、`browser-batch-resume` 改动后重跑通过。
+- **静音转录**：8 秒无声视频（Whisper Tiny English、CPU/WASM）结束于「处理完成 · 1 个识别分段」，即模型对静音输出了幻觉分段；「未检测到语音」提示仅在 0 分支出现，未在真实转录中触发。
+- **未实测**：显式 WebGPU 后端（本机无头 Chrome 无可用 WebGPU）、Firefox/WebKit 上的同源运行时加载、公网 GitHub Pages 上的 gzip/brotli 实际传输体积。
+
 ## v0.6 CI 基准与回归
 浏览器门禁使用仓库短 MP4 样本生成 browser-benchmark.json（qualifies12GB=false），并采集 light/dark、桌面及移动端截图。真实 12GB 仍须提供实际源文件和足够磁盘；不可使用短样本替代。输出 mtime、跨标签页锁及篡改拒绝通过真实 Chrome OPFS 测试覆盖。性能指标包含主线程 JS 堆峰值、输出字节和端到端源字节/秒（非纯 IO 吞吐）。
 

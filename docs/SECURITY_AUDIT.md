@@ -1,6 +1,21 @@
-# FrameSlice 稳定性与安全审计（2026-11-23）
+# FrameSlice 稳定性与安全审计（2026-11-23，2026-12-20 复核）
 
 本报告针对静态站点 `weepwood/FrameSlice` 中的 Vue UI、媒体读取、无损分割、定时抽帧、本地写入和 GitHub Pages 构建流程。审计以源代码审查、纯函数测试、小型 H.264/AAC MP4 集成测试、依赖公告扫描为基础，**不等同于独立安全渗透测试**。
+
+## 2026-12-20 复核：原始报告中已过时的条目
+
+下文「主要风险」表格保留 2026-11-23 的原始结论；以下各项以本节为准。
+
+| 原结论 | 当前事实 |
+| --- | --- |
+| 缺乏依赖锁文件 | 根目录与 `apps/caption-studio` 均已提交 `package-lock.json`，CI 使用 `npm ci` 并保留两个工作区的生产依赖高危漏洞扫描 |
+| 任务状态只存在于当前页面内存 | 任务历史、批次与续作检查点写入 IndexedDB，带跨标签页 Web Locks 与 BroadcastChannel 合并；记录不含媒体内容或 Object URL |
+| 静态页面没有附加 CSP | 已配置 meta CSP；`connect-src` 允许 Hugging Face（模型）、jsDelivr 与 raw.githubusercontent.com（实验性烧录的 FFmpeg Core 与备用字体）。ONNX 推理 WASM 自本轮起随站点同源发布，自动识别只需模型域名 |
+| 仅支持单视频轨、最多一条音轨 | 分割仍限单视频轨 + 最多一条音轨。另已支持同编码配置多音轨合并（逐轨 CRC 校验，AAC 接缝不保证逐采样一致）、MKV UTF-8/ASS 与 MP4 tx3g 文本提取、外挂 SRT/VTT 封装为 MKV WebVTT 轨；未知轨道必须显式确认不保留 |
+| 12GB 仅做过逻辑 Blob 测试 | 真实 12.9 GB H.264 样本的分割、运行中取消、受控低配额失败及两轮逐包 CRC32 已有通过记录（[REAL_BROWSER_TESTS.md](REAL_BROWSER_TESTS.md)）；结论限于该重复编码样本与 CDP 受控配额 |
+| 回归测试深度：仅小型确定性样本 | 已有 HEVC/AV1/VFR+B 帧多片段切割、开放 GOP 拒绝、56 段实际输出、三引擎能力边界、120 秒缩略图资源循环与 16 张人工审核视觉基线的 2% 像素门禁 |
+
+仍成立的剩余风险：浏览器解码器漏洞、非标准时间轴、用户磁盘容量、主线程与设备资源争用、GitHub Pages 无法设置 HTTP 安全响应头、npm audit 的公告盲区。原生系统目录权限撤销尚未在真实环境验收。
 
 ## 主要风险、等级与处理结果
 
