@@ -35,8 +35,8 @@ function apply({kind,value}:Choice){
 }
 </script>
 <template>
-  <section class="drop-zone" :class="{dragging}" tabindex="0" role="button" aria-label="选择视频文件"
-    @click="$emit('select')" @keydown.enter.prevent="$emit('select')" @keydown.space.prevent="$emit('select')"
+  <button type="button" class="drop-zone" :class="{dragging}" aria-label="选择视频文件"
+    @click="$emit('select')"
     @dragover="$emit('dragover',$event)" @dragleave="$emit('dragleave',$event)" @drop.prevent="$emit('drop',$event)">
     <svg class="fs-reel" aria-hidden="true" width="148" height="76" viewBox="0 0 148 76" fill="none">
       <g v-for="i in 3" :key="i" :transform="'translate('+((i-1)*50+2)+' 13)'">
@@ -50,14 +50,14 @@ function apply({kind,value}:Choice){
       <path d="M48 8V70M45 6H51L48 10Z" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
     </svg>
     <strong>{{dragging?'松开以导入视频':'将视频拖到这里'}}</strong>
-    <p>MP4 · MOV · MKV · WebM</p>
+    <span class="fs-media-formats">MP4 · MOV · MKV · WebM</span>
     <span class="drop-action"><FolderOpen :size="16"/>选择文件</span>
-  </section>
+  </button>
   <div class="fs-presets" role="group" :aria-label="frames?'快捷抽帧间隔':'快捷分割设置'">
     <strong>{{frames?'抽帧间隔':'分割预设'}}</strong>
     <button v-for="choice in frames?frameOptions:splitOptions" :key="choice.label" type="button"
       :disabled="disabled" :aria-pressed="selected(choice)" @click="apply(choice)">
-      <Check v-if="selected(choice)" :size="14" aria-hidden="true"/>{{choice.label}}
+      <Check :size="14" aria-hidden="true"/>{{choice.label}}
     </button>
   </div>
 </template>

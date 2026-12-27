@@ -2,6 +2,8 @@
 import {playerShortcut} from './player/shortcuts'
 import {loadMediaPlayer} from './player/load'
 import {restorePlayback,savePlayback} from './player/preferences'
+import HistoryClear from './components/HistoryClear.vue'
+import WorkbenchChoice from './components/WorkbenchChoice.vue'
 import WorkspaceNav from './components/WorkspaceNav.vue'
 import ImportSurface from './components/ImportSurface.vue'
 import WorkspaceHeader from './components/WorkspaceHeader.vue'
@@ -91,6 +93,7 @@ const status = ref<Status>('idle')
 const progress = ref(0)
 const progressLabel = ref('')
 const errorText = ref('')
+const choosingFolder = ref(false)
 const outputFolder = ref<FileSystemDirectoryHandle | null>(null)
 const selectedFolderName = ref('')
 const lastJobFolder = ref('')
@@ -197,7 +200,9 @@ const outputLimit=computed(()=>{
   if(estimatedFrames.value>30)return '当前浏览器不支持选择本地输出目录；请缩短区间或增加间隔，使抽帧数量不超过 30 张。'
   return ''
 })
-const canRun = computed(() => Boolean(file.value && info.value && !loading.value && !analyzing.value && !planning.value && status.value !== 'running' && !outputLimit.value))
+const canPreviewFrames = computed(() => mode.value==='frames' && !!info.value && fileReadable.value &&
+  !outputFolder.value && !resumeSession.value && !resumeEnabled.value && estimatedFrames.value>0 && estimatedFrames.value<=30)
+const canRun = computed(() => Boolean(!choosingFolder.value && file.value && info.value && !loading.value && !analyzing.value && !planning.value && status.value !== 'running' && !outputLimit.value))
 const progressPercent = computed(() => Math.round(progress.value * 100))
 
 let parseRevision = 0
@@ -362,6 +367,8 @@ function changeVideoTool(next: 'split' | 'container') {
 function navigateWorkspace(next: Mode | 'jobs') {
   if (next === 'jobs') {
     jobsVisited.value = showJobs.value = true
+  } else if (next === mode.value) {
+    showJobs.value = false
   } else if (status.value !== 'running' && !containerBusy.value) {
     showJobs.value = false
     changeMode(next)
@@ -385,13 +392,21 @@ function changeMode(next: Mode) {
   mode.value = next
 }
 async function pickFolder() {
+  if (choosingFolder.value || status.value==='running') return false
+  choosingFolder.value = true
+  const source=file.value, tool=mode.value
   try {
     const folder = await chooseFolder()
+    if(source!==file.value || tool!==mode.value) return false
     outputFolder.value = folder
     selectedFolderName.value = folder.name
     errorText.value = ''
+    return true
   } catch (error) {
     if (!(error instanceof DOMException && error.name === 'AbortError')) errorText.value = friendlyError(error)
+    return false
+  } finally {
+    choosingFolder.value = false
   }
 }
 function addPreview(snapshot: FrameSnapshot) {
@@ -443,7 +458,8 @@ async function clearJobHistory(){
   try{for(let i=0;i<ids.length;i+=50)await forgetResumeSessions(ids.slice(i,i+50))}catch(e){errorText.value='历史未清理：'+friendlyError(e);return}
   workspace.clearHistory()
 }
-async function start() {
+async function start(previewOnly = false) {
+  if (!canRun.value || (previewOnly && !canPreviewFrames.value)) return
   if (!file.value || !info.value || planning.value || status.value === 'running') return
   if(outputLimit.value){errorText.value=outputLimit.value;return}
   if (mode.value === 'split' && splitStrategy.value === 'size' && !isValidSplitSize(size.value, sizeUnit.value)) {
@@ -463,8 +479,8 @@ async function start() {
   // The directory picker MUST be opened from this user gesture, before async processing.
   if(mode.value==='frames'&&(frameStrategy.value!=='interval'||deduplicate.value)&&(resumeEnabled.value||resumeSession.value)){errorText.value='智能抽帧暂不支持断点续作，请关闭续作或使用定时抽帧';return}
   if(resumeSession.value){try{await authorizeResumeFolder(resumeSession.value.folder)}catch(e){errorText.value=friendlyError(e);return}}
-  if (!resumeSession.value && !outputFolder.value && supportsFolderWrite()) {
-    try { await pickFolder() } catch { /* picker manages its own error */ }
+  if (!previewOnly && !resumeSession.value && !outputFolder.value && supportsFolderWrite()) {
+    if (!await pickFolder()) return
   }
   if(resumeEnabled.value&&!outputFolder.value&&!resumeSession.value){errorText.value='断点续作需要已授权的本地输出目录。请选择目录或关闭续作。';return}
   if (mode.value === 'split' && !outputFolder.value && !resumeSession.value) {
@@ -628,7 +644,7 @@ onBeforeUnmount(() => {
 <template>
   <SplitterGroup id="frameslice-workbench" direction="horizontal" auto-save-id="frameslice-workbench-v2" :keyboard-resize-by="1" class="app-shell fs-workbench fs-reka-workbench" :class="{ 'caption-active': mode === 'captions'&&!showJobs, 'jobs-active':showJobs, 'inspector-hidden':!inspectorOpen }" :style="{'--fs-left-width':leftWidth+'px','--fs-right-width':rightWidth+'px'}">
     <SplitterPanel id="frameslice-resources" :order="1" size-unit="px" :default-size="leftWidth" :min-size="190" :max-size="320" as="aside" class="sidebar">
-      <WorkspaceNav :current="showJobs?'jobs':mode" :busy="status==='running'||containerBusy" :active-jobs="activeJobs"
+      <WorkspaceNav :source="mode" :current="showJobs?'jobs':mode" :busy="status==='running'||containerBusy" :active-jobs="activeJobs"
         @navigate="navigateWorkspace"/>
       <div class="fs-sidebar-collections">
       <MediaResourceLibrary :assets="mediaLibrary" :current="file" :disabled="status==='running'||containerBusy" @import="importMedia" @select="loadFile" @remove="removeMedia"/>
@@ -642,7 +658,7 @@ onBeforeUnmount(() => {
           <button v-if="job.retry && (job.retry.resumeId || ['failed','canceled','interrupted','partial'].includes(job.status))" type="button" class="fs-job-clear" @click="requestRetry(job)">重新关联并重试</button>
         </div>
         <p v-if="retryNotice" role="status">{{retryNotice}}</p>
-        <div v-if="recentJobs.length" class="fs-collection-actions"><button type="button" class="fs-job-clear" @click="showJobs=true;jobsVisited=true">查看全部</button><button type="button" class="fs-job-clear" @click="workspace.clearHistory()">清除已结束记录</button></div>
+        <div v-if="recentJobs.length" class="fs-collection-actions"><button type="button" class="fs-job-clear" @click="showJobs=true;jobsVisited=true">查看全部</button><HistoryClear :disabled="activeJobs===recentJobs.length" @confirm="workspace.clearHistory()"/></div>
       </CollapsibleContent></CollapsibleRoot>
       </div>
       <SidebarStatus v-model="theme" :version="version" @update:model-value="applyTheme"/>
@@ -742,7 +758,7 @@ onBeforeUnmount(() => {
         <section class="config-panel" v-if="mode === 'split'">
           <div class="config-row">
             <div class="setting-copy"><div class="setting-icon"><Scissors :size="19"/></div><div><strong>分割方式</strong></div></div>
-            <WorkbenchSelect v-model="splitStrategy" label="分割方式" :disabled="status==='running'" :options="([{value:'size',label:'按文件大小'},{value:'duration',label:'按视频时长'}] as const)"/>
+            <WorkbenchChoice v-model="splitStrategy" label="分割方式" :disabled="status==='running'" :options="([{value:'size',label:'按文件大小'},{value:'duration',label:'按视频时长'}] as const)"/>
           </div>
           <div v-if="splitStrategy === 'size'" class="config-row">
             <div class="setting-copy"><div class="setting-icon"><Layers2 :size="19"/></div><div><strong>单个文件大小</strong></div></div>
@@ -758,7 +774,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="config-row last">
             <div class="setting-copy"><div class="setting-icon"><FolderOpen :size="19"/></div><div><strong>保存位置</strong><span>{{ resumeSession?.folder.name || selectedFolderName || (fileReadable?'请指定本地输出目录':'当前浏览器不支持目录选择') }}</span></div></div>
-            <button type="button" :disabled="status === 'running' || !fileReadable" class="secondary-button" @click="pickFolder"><Folder :size="15"/>{{ selectedFolderName ? '更换目录' : '选择目录' }}</button>
+            <button type="button" :disabled="choosingFolder || status === 'running' || !fileReadable" class="secondary-button" @click="pickFolder"><Folder :size="15"/>{{ selectedFolderName ? '更换目录' : '选择目录' }}</button>
           </div>
           <div class="config-footnote"><Info :size="16"/><span>无损切割按关键帧对齐，不能精确均分。支持单视频轨、最多一条音轨。</span></div>
         </section>
@@ -773,7 +789,8 @@ onBeforeUnmount(() => {
           <div class="config-row"><div class="setting-copy"><div class="setting-icon"><ImageIcon :size="19"/></div><div><strong>图片格式</strong></div></div><WorkbenchSelect v-model="imageFormat" label="图片格式" :disabled="status==='running'" :options="([{value:'image/jpeg',label:'JPEG'},{value:'image/png',label:'PNG'},{value:'image/webp',label:'WebP'}] as const)"/></div>
           <div class="config-row"><div class="setting-copy"><div class="setting-icon"><SlidersHorizontal :size="19"/></div><div><strong>输出分辨率</strong><span>不放大原图</span></div></div><WorkbenchSelect v-model="imageWidth" label="最大输出宽度" :disabled="status==='running'" :options="([{value:0,label:'原始尺寸'},{value:1280,label:'1280 px'},{value:1920,label:'1920 px'},{value:3840,label:'3840 px'}] as const)"/></div>
           <div v-if="imageFormat !== 'image/png'" class="config-row"><div class="setting-copy"><div class="setting-icon"><SlidersHorizontal :size="19"/></div><div><strong>图片压缩质量</strong></div></div><div class="range-control"><SliderRoot class="fs-slider" :model-value="[jpegQuality]" :min="0.5" :max="1" :step="0.05" :disabled="status==='running'" @update:model-value="v=>{if(v?.length)jpegQuality=v[0]}"><SliderTrack class="fs-slider-track"><SliderRange class="fs-slider-range"/></SliderTrack><SliderThumb class="fs-slider-thumb" aria-label="截图质量"/></SliderRoot><span>{{ Math.round(jpegQuality * 100) }}%</span></div></div>
-          <div class="config-row last"><div class="setting-copy"><div class="setting-icon"><FolderOpen :size="19"/></div><div><strong>保存位置</strong><span>{{ selectedFolderName || (fileReadable?'未选择目录，最多生成 30 张可下载预览':'不支持目录选择，最多 30 张单独下载') }}</span></div></div><button type="button" :disabled="status === 'running' || !fileReadable" class="secondary-button" @click="pickFolder"><Folder :size="15"/>{{ selectedFolderName ? '更换目录' : '选择目录' }}</button></div>
+          <div class="config-row last"><div class="setting-copy"><div class="setting-icon"><FolderOpen :size="19"/></div><div><strong>保存位置</strong><span>{{ selectedFolderName || (fileReadable?(canPreviewFrames?'可保存到目录，或仅生成预览':'请选择输出目录'):'不支持目录选择，最多 30 张单独下载') }}</span></div></div><button type="button" :disabled="choosingFolder || status === 'running' || !fileReadable" class="secondary-button" @click="pickFolder"><Folder :size="15"/>{{ selectedFolderName ? '更换目录' : '选择目录' }}</button></div>
+          <button v-if="canPreviewFrames" class="fs-tool-button fs-preview-only" type="button" :disabled="!canRun" @click="start(true)">仅生成预览（最多 30 张）</button>
           <div class="config-footnote"><Info :size="16"/><span>HEVC、AV1 解码取决于浏览器支持。</span></div>
         </section>
 
@@ -790,7 +807,7 @@ onBeforeUnmount(() => {
         <div v-if="file&&info&&!outputAvailable" class="fs-capability-notice" role="status"><Info :size="16"/><span>{{outputLimit||'当前浏览器不支持本地目录选择；仅提供最多 30 张图片的单独下载，不支持断点续作。实际解码取决于浏览器与编码。'}}</span></div>
         <section class="execution" v-if="file && info">
           <div class="execution-summary"><div><span class="summary-label">预计输出</span><strong>{{ mode === 'split' ? `约 ${estimatedParts} 个视频文件` : `${estimatedFrames} 张图片` }}</strong></div><div><span class="summary-label">处理方式</span><strong>{{ mode === 'split' ? (splitStrategy === 'duration' ? '按时长 · 关键帧无损' : '按大小 · 关键帧无损') : '本地解码 · 逐张导出' }}</strong></div><div><span class="summary-label">保存位置</span><strong class="fs-output-location" :title="resumeSession?.folder.name || selectedFolderName || '未指定'">{{resumeSession?.folder.name || selectedFolderName || '未指定'}}</strong></div></div>
-          <Teleport :to="actionTarget || 'body'" :disabled="!actionInToolbar"><button v-if="status !== 'running'" type="button" class="primary-button" :disabled="!canRun" @click="start"><Play :size="16" fill="currentColor"/> {{ mode === 'split' ? '开始分割视频' : '开始提取图片' }} <ArrowRight :size="17"/></button>
+          <Teleport :to="actionTarget || 'body'" :disabled="!actionInToolbar"><button v-if="status !== 'running'" type="button" class="primary-button" :disabled="!canRun" :aria-busy="choosingFolder" @click="start()"><Play :size="16" fill="currentColor"/> {{ mode === 'split' ? '开始分割视频' : '开始提取图片' }} <ArrowRight :size="17"/></button>
           <button v-else type="button" class="cancel-button" @click="cancel"><PauseCircle :size="16"/> 取消任务</button></Teleport>
         </section>
         <div class="empty-action" v-else-if="file"><Info :size="16"/> {{ loading ? '正在读取媒体信息…' : '媒体尚未就绪，请检查文件格式。' }}</div>

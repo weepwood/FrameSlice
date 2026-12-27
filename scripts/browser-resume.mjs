@@ -15,8 +15,40 @@ try{
  await page.locator('.file-codec').waitFor()
  await page.getByRole('button',{name:'定时抽帧'}).click()
  await page.getByRole('spinbutton',{name:'抽帧间隔秒数'}).fill('0.5')
- await page.getByRole('checkbox',{name:/启用断点续作/}).check()
+ const exportIds=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('frameslice.jobs.v1')||'[]').filter(j=>j.type==='frames').map(j=>j.id).sort().join(','))
+ const jobsBeforeCancel=await exportIds()
+ // A canceled picker must leave the workbench idle, even for preview-sized jobs.
+ await page.evaluate(()=>{
+   const original=window.showDirectoryPicker
+   Object.defineProperty(window,'showDirectoryPicker',{configurable:true,value:async()=>{
+     Object.defineProperty(window,'showDirectoryPicker',{configurable:true,value:original})
+     window.pickerCanceled=true
+     throw new DOMException('Canceled','AbortError')
+   }})
+ })
  await page.getByRole('button',{name:/开始提取图片/}).click()
+ await page.waitForFunction(()=>window.pickerCanceled)
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+ if(await page.locator('.cancel-button:visible,.status-card.success:visible,.status-card.failure:visible').count() ||
+   (await exportIds())!==jobsBeforeCancel)throw Error('canceled picker created a task')
+ await page.getByRole('checkbox',{name:/启用断点续作/}).check()
+ // Hold the actual OPFS creation long enough to navigate while the task is running.
+ await page.evaluate(()=>{
+   const proto=FileSystemDirectoryHandle.prototype, original=proto.getDirectoryHandle
+   proto.getDirectoryHandle=async function(...args){
+     proto.getDirectoryHandle=original
+     await new Promise(resolve=>{window.releaseFolder=resolve})
+     return original.apply(this,args)
+   }
+ })
+ await page.getByRole('button',{name:/开始提取图片/}).click()
+ await page.waitForFunction(()=>!!window.releaseFolder)
+ const nav=page.getByRole('navigation',{name:'工具导航'})
+ await nav.getByRole('button',{name:'任务中心'}).click()
+ if(!await nav.getByRole('button',{name:'视频分割'}).isDisabled())throw Error('unrelated tool unlocked during export')
+ await nav.getByRole('button',{name:'定时抽帧'}).click()
+ await page.getByRole('button',{name:'取消任务',exact:true}).waitFor()
+ await page.evaluate(()=>window.releaseFolder())
  async function done(){try{await page.locator('.status-card.success').waitFor({timeout:60000})}catch(e){const failure=page.locator('.status-card.failure');throw Error('未观察到新任务成功状态：'+(await failure.count()?await failure.innerText():String(e)))}}
  await done()
  const before=await page.evaluate(async()=>{const root=await navigator.storage.getDirectory();const items=[];for await(const [dir,h] of root.entries())if(h.kind==='directory')for await(const [name,child] of h.entries())if(child.kind==='file'&&name.endsWith('.jpg')){const f=await child.getFile();items.push({dir,name,bytes:f.size,mtime:f.lastModified})}return items})

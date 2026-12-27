@@ -32,16 +32,14 @@
 .fs-collection-actions{display:flex;flex-wrap:wrap;gap:4px;padding:3px 6px}
 .fs-workbench .fs-job-clear{border:0;background:transparent;color:var(--fs-muted);font-size:11px;padding:5px 3px;cursor:pointer;border-radius:4px;text-decoration:none}
 .fs-workbench .fs-job-clear:hover{background:var(--fs-hover);color:var(--fs-accent)}
-.fs-workbench .sidebar-bottom.fs-sidebar-status{margin:8px 0 0;padding:8px 5px 0;border-top:1px solid var(--fs-border);display:flex;flex-direction:column;gap:5px;flex:none}
-.fs-sidebar-appearance,.fs-sidebar-meta{display:flex;align-items:center;gap:7px;min-width:0;color:var(--fs-muted)}
-.fs-sidebar-appearance>.fs-select-trigger{flex:1;min-width:0;min-height:27px;padding:3px 6px;font-size:11px;background:transparent;border-color:transparent;justify-content:space-between}
-.fs-sidebar-appearance>.fs-select-trigger:hover{background:var(--fs-hover);border-color:var(--fs-border)}
-.fs-sidebar-meta{font-size:10px;line-height:1.4;justify-content:space-between;gap:4px}
-.fs-local-status{display:flex;align-items:center;gap:4px;white-space:nowrap}
-.fs-local-status svg{color:var(--fs-success)}
-.fs-sidebar-version{font-variant-numeric:tabular-nums;white-space:nowrap}
-.fs-sidebar-github{display:grid;place-items:center;width:25px;height:25px;border-radius:5px;color:var(--fs-muted)}
+.fs-workbench .sidebar-bottom.fs-sidebar-status{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:4px;border-top:1px solid var(--fs-border);margin:8px 0 0;padding:8px 0 0;flex:none;container-type:inline-size}
+.fs-sidebar-meta,.fs-local-status,.fs-sidebar-github{display:flex;align-items:center;gap:5px}
+.fs-local-status{color:var(--fs-success)}
+.fs-sidebar-github{justify-content:center;color:var(--fs-muted);min-width:32px;min-height:32px;border-radius:8px;padding:4px;font-size:11px;font-variant-numeric:tabular-nums}
 .fs-sidebar-github:hover{background:var(--fs-hover);color:var(--fs-text)}
+.fs-theme label>span{width:31px;padding:0}
+@container(max-width:202px){.fs-sidebar-version{display:none}}
+@container(max-width:158px){.fs-local-status{display:none}}
 .fs-workbench .fs-workspace-header{height:auto;min-height:var(--fs-toolbar-height);padding:8px var(--fs-workspace-padding);background:var(--fs-surface);border-bottom:1px solid var(--fs-border);gap:12px}
 .fs-workspace-heading{display:flex;align-items:center;gap:10px;min-width:0}
 .fs-workspace-symbol{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:8px;background:var(--fs-selected);color:var(--fs-accent)}
@@ -83,7 +81,7 @@
 .fs-workbench .fs-inspector-task .fs-inspector-state{margin:0;font-size:11px}
 .fs-workbench :is(.secondary-button,.primary-button,.fs-select-trigger,.file-remove,.fs-tool-button){transition:background-color .14s,border-color .14s,color .14s}
 @media(max-width:1140px){:root{--fs-workspace-padding:16px}}
-@media(max-width:800px){:root{--fs-workspace-padding:12px;--fs-toolbar-height:52px}.fs-workbench .fs-sidebar-collections{flex:none;max-height:160px;margin-top:6px}.fs-workbench .fs-sidebar-collections .fs-job-history{display:none}.fs-workbench .sidebar-bottom.fs-sidebar-status{flex-direction:row;justify-content:space-between;align-items:center;gap:10px;padding:5px 2px 0;margin-top:4px}.fs-sidebar-appearance{flex:0 1 130px}.fs-sidebar-meta{gap:8px}.fs-workbench .fs-workspace-header{flex-wrap:wrap}.fs-workspace-title h1{font-size:15px}.fs-workspace-title p{font-size:10px}.fs-workspace-symbol{width:30px;height:30px}.fs-workbench .fs-workspace-header .privacy-indicator{display:none}.fs-workbench .fs-workspace-header .top-actions:has(.fs-primary-target:empty){display:none}}
+@media(max-width:800px){:root{--fs-workspace-padding:12px;--fs-toolbar-height:52px}.fs-workbench .fs-sidebar-collections{flex:none;max-height:160px;margin-top:6px}.fs-workbench .fs-sidebar-collections .fs-job-history{display:none}.fs-workbench .fs-workspace-header{flex-wrap:wrap}.fs-workspace-title h1{font-size:15px}.fs-workspace-title p{font-size:10px}.fs-workspace-symbol{width:30px;height:30px}.fs-workbench .fs-workspace-header .privacy-indicator{display:none}.fs-workbench .fs-workspace-header .top-actions:has(.fs-primary-target:empty){display:none}}
 @media(prefers-reduced-motion:reduce){.fs-workbench :is(.nav-item,.fs-history-chevron,.secondary-button,.primary-button,.fs-select-trigger,.file-remove,.fs-tool-button,.video-tool-switch button){transition:none}}
 
 .fs-source-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;min-height:38px;margin:0 0 12px}

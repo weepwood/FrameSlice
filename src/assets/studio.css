@@ -34,6 +34,7 @@
 .fs-workbench .fs-center-metrics button[data-state=on] {background:var(--fs-selected);box-shadow:none}
 .fs-workbench .fs-inspector-toggle[aria-pressed=true] {border-color:transparent}
 .fs-workbench .drop-zone {
+  width:100%;font:inherit;color:var(--fs-text);cursor:pointer;
   min-height:clamp(280px,44vh,440px);
   border:1px dashed color-mix(in srgb,var(--fs-accent) 32%,var(--fs-border));
   border-radius:var(--fs-panel-radius);
@@ -43,7 +44,7 @@
 }
 .fs-workbench .drop-zone>* {pointer-events:none}
 .fs-workbench .drop-zone strong {font-size:18px;letter-spacing:-.015em}
-.fs-workbench .drop-zone p {font-size:12px;letter-spacing:.04em;margin:6px 0 0}
+.fs-workbench .drop-zone .fs-media-formats {color:var(--fs-muted);font-size:12px;letter-spacing:.04em;margin:6px 0 0}
 .fs-workbench .drop-action {margin-top:20px;min-height:38px;padding:8px 20px;gap:8px;font-size:14px;border-radius:9px}
 .fs-reel {margin-bottom:16px;color:var(--fs-accent)}
 .fs-presets {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:16px 0;font-size:12px}
@@ -54,18 +55,36 @@
   color:var(--fs-text);background:var(--fs-surface);padding:6px 12px;font:inherit;cursor:pointer;
   font-variant-numeric:tabular-nums;
 }
-.fs-presets button:hover:not(:disabled) {border-color:var(--fs-accent)}
+.fs-presets button[aria-pressed=false] svg {visibility:hidden}
+.fs-presets button {position:relative;padding-inline:24px}
+.fs-presets button svg {position:absolute;left:6px}
+.fs-workbench .fs-output-settings .fs-choice {width:100%}
+.fs-workbench .fs-preview-only {margin:6px 0;width:100%;justify-content:center}
+@media(hover:hover){
+  .fs-presets button:hover:not(:disabled) {border-color:var(--fs-accent)}
+  .fs-workbench .drop-zone:hover .drop-action {background:var(--colorBrandBackgroundHover)}
+}
+.fs-workbench :is(.nav-item,.fs-presets button,.video-tool-switch button,.fs-tool-button,.secondary-button,.fs-number-step,.fs-sidebar-github),
+.fs-workbench .drop-action {touch-action:manipulation}
+.fs-workbench :is(.nav-item,.fs-presets button,.video-tool-switch button,.fs-tool-button,.secondary-button,.fs-number-step,.fs-sidebar-github):active:not(:disabled,[aria-disabled=true]),
+.fs-workbench .drop-zone:active .drop-action {filter:brightness(.9)}
+@media(prefers-reduced-motion:no-preference){
+  .fs-workbench :is(.nav-item,.fs-presets button,.video-tool-switch button,.fs-tool-button,.secondary-button,.fs-number-step,.fs-sidebar-github,.drop-action) {transition:background-color .14s,color .14s,box-shadow .14s,scale .12s}
+  .fs-workbench :is(.nav-item,.fs-presets button,.video-tool-switch button,.fs-tool-button,.secondary-button,.fs-number-step,.fs-sidebar-github):active:not(:disabled,[aria-disabled=true]),
+  .fs-workbench .drop-zone:active .drop-action {scale:.975}
+}
 .fs-presets button[aria-pressed=true] {color:var(--fs-accent);background:var(--fs-selected);border-color:currentColor}
 .fs-presets button:disabled {opacity:.55;cursor:default}
 .fs-presets button:focus-visible {outline:2px solid var(--fs-focus);outline-offset:2px}
 @media(max-width:800px) {
-  .fs-workbench .sidebar {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;padding:8px 12px;gap:6px}
+  .fs-workbench .sidebar {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;padding:4px 12px;gap:4px}
   .fs-workbench .identity {padding:0;gap:7px}
   .fs-workbench .identity .mark {width:28px;height:28px;border-radius:8px}
   .fs-workbench .brand-lockup strong {font-size:16px}
   .fs-workbench .sidebar-bottom.fs-sidebar-status {grid-area:1/2;border:0;margin:0;padding:0;justify-content:flex-end;gap:5px}
   .fs-sidebar-meta :is(.fs-sidebar-version,.fs-local-status span) {display:none}
-  .fs-sidebar-appearance {flex:0 1 116px;gap:2px}
+  .fs-theme label>span {width:35px;min-height:36px}
+  .fs-sidebar-github {min-height:38px;min-width:36px}
   .fs-workbench .sidebar-nav {grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px}
   .fs-workbench .sidebar-nav .nav-item {flex-direction:column;justify-content:center;align-items:center;gap:4px;min-width:0;padding:7px 0;font-size:12px}
   .fs-running-count {position:absolute;right:4px;top:4px}
@@ -80,5 +99,5 @@
   .fs-presets {gap:6px;margin:12px 0}
   .fs-presets strong {width:100%}
   .fs-workbench .fs-jobs-utilities>.fs-analysis {padding:14px}
-  .fs-presets button {flex:auto;min-height:40px;padding:6px}
+  .fs-presets button {flex:auto;min-height:40px;padding:6px 19px}
 }
