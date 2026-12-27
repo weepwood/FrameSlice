@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 
 const chromePath = process.env.CHROME_PATH
 if (!chromePath) throw new Error('CHROME_PATH must reference an installed Chrome binary')
-const origin = process.env.APP_URL ?? 'http://127.0.0.1:4173/FrameSlice/'
+const origin = (process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench'
 const dir = await mkdtemp(join(tmpdir(), 'frameslice-browser-'))
 const sample = join(dir, 'fixture.mp4')
 const encoded = await readFile(new URL('../tests/fixtures/black-h264-aac.mp4.b64', import.meta.url), 'utf8')

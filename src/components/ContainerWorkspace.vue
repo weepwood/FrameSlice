@@ -289,8 +289,8 @@ onBeforeUnmount(() => cleanup())
               <strong>{{ track.kind === 'video' ? '视频' : track.kind === 'audio' ? '音频' : '字幕 / 其他' }} · {{ track.codecLabel }}</strong>
               <small>{{ track.language || 'und' }} <template v-if="track.name">· {{ track.name }}</template> <template v-if="track.detail">· {{ track.detail }}</template></small>
             </span>
-            <span v-if="track.selectable" class="ct-checkbox"><Check v-if="selectedIds.includes(track.id)" :size="14"/></span>
-            <span v-else class="ct-unavailable">暂不支持</span>
+            <span v-if="track.selectable && (track.kind!=='subtitle'||action==='extract')" class="ct-checkbox"><Check v-if="selectedIds.includes(track.id)" :size="14"/></span>
+            <span v-else class="ct-unavailable">{{track.selectable?'仅可提取':'暂不支持'}}</span>
           </button>
         </div>
       </div>

@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core';
 const chrome=process.env.CHROME_PATH;
 if(!chrome)throw Error('CHROME_PATH required');
-const url=process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/';
+const url=(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench';
 const browser=await chromium.launch({executablePath:chrome,headless:true,args:['--no-sandbox']});
 try{
   const page=await browser.newPage({viewport:{width:1440,height:900}});

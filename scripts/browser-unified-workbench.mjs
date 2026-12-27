@@ -7,7 +7,7 @@ try{
  const page=await browser.newPage({viewport:{width:1440,height:900}});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(()=>localStorage.setItem('frameslice.jobs.v1',JSON.stringify(Array.from({length:8},(_,i)=>({id:'unified-'+i,type:i%2?'frames':'split',asset:{id:'asset-'+i,name:'history-'+i+'.mp4',bytes:123,lastModified:0,mime:'video/mp4'},status:i===0?'failed':'completed',progress:i===0?.5:1,label:'测试记录',createdAt:1000+i})))));
- await page.goto(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/',{waitUntil:'networkidle'});
+ await page.goto((process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench',{waitUntil:'networkidle'});
  await mkdir('visual-regression',{recursive:true});
  const header=page.locator('.fs-workspace-header'),status=page.locator('.fs-sidebar-status');
  const themeGroup=page.getByRole('radiogroup',{name:'主题'});

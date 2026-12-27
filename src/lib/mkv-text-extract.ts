@@ -1,4 +1,4 @@
-// Deliberately bounded subset of Matroska: S_TEXT/UTF8 with explicit BlockDuration.
+// Deliberately bounded subset of Matroska: UTF8, WEBVTT and ASS with explicit BlockDuration.
 import {checkCanceled} from './format'
 import {normalizeSubtitleText} from './subtitle-track.mjs'
 interface Element {id:number;start:number;end:number}
@@ -6,7 +6,7 @@ function vint(b:Uint8Array,offset:number,id=false){const first=b[offset];if(!fir
 const decoder=new TextDecoder('utf-8',{fatal:true})
 function stamp(ms:number){const n=Math.round(ms);return [Math.floor(n/3600000),Math.floor(n/60000)%60,Math.floor(n/1000)%60].map(x=>String(x).padStart(2,'0')).join(':')+'.'+String(n%1000).padStart(3,'0')}
 export async function extractMkvText(file:Blob,track:number,signal:AbortSignal,mode:'vtt'|'ass'='vtt'){
- let privateHeader=''
+ let privateHeader='',webvtt=false
  if(!Number.isSafeInteger(track)||track<1)throw Error('无效字幕轨编号')
  let count=0,scale=1000000,found=false,trackCount=0,total=0,clusters=0
  const cues:{start:number;end:number;text:string}[]=[]
@@ -25,7 +25,7 @@ export async function extractMkvText(file:Blob,track:number,signal:AbortSignal,m
   if(bytes<1||bytes>16384||total>4000000||cues.length>=50000||!Number.isFinite(end)||start<0||end<=start||Math.round(end)<=Math.round(start))throw Error('字幕块超限或时间异常')
   const text=decoder.decode(await read(e.start+t.n+3,e.end)).replace(/\r\n?/g,'\n').trim()
   if(!text||text.includes('\0')||/\n\s*\n/.test(text))throw Error('无法无歧义转换字幕文本')
-  cues.push({start,end,text:mode==='ass'?text:text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')})
+  cues.push({start,end,text:mode==='ass'||webvtt?text:text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')})
  }
  let segment:Element|undefined
  for await(const e of elements(0,file.size,true)){if(e.id===0x18538067){if(segment)throw Error('不支持多 Segment');segment=e}}
@@ -33,9 +33,13 @@ export async function extractMkvText(file:Blob,track:number,signal:AbortSignal,m
  // First pass only metadata. Never load media payloads.
  for await(const e of elements(segment.start,segment.end)){
   if(e.id===0x1549a966)for await(const x of elements(e.start,e.end))if(x.id===0x2ad7b1)scale=await uint(x)
-  if(e.id===0x1654ae6b)for await(const t of elements(e.start,e.end))if(t.id===0xae){let n=0,kind=0,codec='',unsupported=false,privateBox:Element|undefined;for await(const x of elements(t.start,t.end)){if(x.id===0xd7)n=await uint(x);if(x.id===0x83)kind=await uint(x);if(x.id===0x86){if(x.end-x.start>80)throw Error('编码标识过长');codec=decoder.decode(await read(x.start,x.end))}if(x.id===0x63a2)privateBox=x;if([0x6d80,0x23314f,0x56aa,0x56bb].includes(x.id))unsupported=true}if(n===track){trackCount++;found=kind===17&&codec===(mode==='ass'?'S_TEXT/ASS':'S_TEXT/UTF8')&&!unsupported;if(found&&mode==='ass'){if(!privateBox||privateBox.end-privateBox.start>1000000)throw Error('ASS CodecPrivate 缺失或过大');privateHeader=decoder.decode(await read(privateBox.start,privateBox.end)).replace(/\r\n?/g,'\n').trim();if(!/\[Events\]/i.test(privateHeader)||!/^Format:\s*Layer,\s*Start,\s*End,\s*Style,\s*Name,\s*MarginL,\s*MarginR,\s*MarginV,\s*Effect,\s*Text\s*$/im.test(privateHeader)||/^Dialogue:/im.test(privateHeader))throw Error('不支持的 ASS Events 格式')}else if(privateBox)found=false}}
+  if(e.id===0x1654ae6b)for await(const t of elements(e.start,e.end))if(t.id===0xae){let n=0,kind=0,codec='',unsupported=false,privateBox:Element|undefined;for await(const x of elements(t.start,t.end)){if(x.id===0xd7)n=await uint(x);if(x.id===0x83)kind=await uint(x);if(x.id===0x86){if(x.end-x.start>80)throw Error('编码标识过长');codec=decoder.decode(await read(x.start,x.end))}if(x.id===0x63a2)privateBox=x;if([0x6d80,0x23314f,0x56aa,0x56bb].includes(x.id))unsupported=true}if(n===track){trackCount++;webvtt=codec==='S_TEXT/WEBVTT';found=kind===17&&(mode==='ass'?codec==='S_TEXT/ASS':webvtt||codec==='S_TEXT/UTF8')&&!unsupported;if(found&&mode==='ass'){if(!privateBox||privateBox.end-privateBox.start>1000000)throw Error('ASS CodecPrivate 缺失或过大');privateHeader=decoder.decode(await read(privateBox.start,privateBox.end)).replace(/\r\n?/g,'\n').trim();if(!/\[Events\]/i.test(privateHeader)||!/^Format:\s*Layer,\s*Start,\s*End,\s*Style,\s*Name,\s*MarginL,\s*MarginR,\s*MarginV,\s*Effect,\s*Text\s*$/im.test(privateHeader)||/^Dialogue:/im.test(privateHeader))throw Error('不支持的 ASS Events 格式')}else if(webvtt&&privateBox){
+    if(privateBox.end-privateBox.start>16384)throw Error('WebVTT 头过大')
+    const header=decoder.decode(await read(privateBox.start,privateBox.end)).trim()
+    if(header && header!=='WEBVTT')throw Error('不支持带自定义头部的 WebVTT')
+  }else if(privateBox)found=false}}
  }
- if(!found||trackCount!==1||!Number.isSafeInteger(scale)||scale<=0)throw Error('只支持无压缩、无附加时间变换的 UTF8 或 ASS 字幕轨')
+ if(!found||trackCount!==1||!Number.isSafeInteger(scale)||scale<=0)throw Error('只支持无压缩、无附加时间变换的 UTF8、WebVTT 或 ASS 字幕轨')
  for await(const e of elements(segment.start,segment.end))if(e.id===0x1f43b675){
   if(++clusters>200000)throw Error('Cluster 数量超限');let base:number|undefined
   for await(const x of elements(e.start,e.end)){

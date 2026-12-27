@@ -8,7 +8,7 @@ const files=['history-a.mp4','history-b.mp4'].map(n=>join(dir,n))
 for(const f of files)await writeFile(f,bytes)
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']})
 try{
- const ctx=await browser.newContext();const [a,b]=await Promise.all([ctx.newPage(),ctx.newPage()]);const url=process.env.APP_URL||'http://127.0.0.1:4173/FrameSlice/'
+ const ctx=await browser.newContext();const [a,b]=await Promise.all([ctx.newPage(),ctx.newPage()]);const url=(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench'
  await Promise.all([a.goto(url),b.goto(url)])
  await Promise.all([a,b].map((p,i)=>p.locator('input[type=file]').first().setInputFiles(files[i])))
  await Promise.all([a,b].map(p=>p.locator('.file-codec').waitFor({timeout:30000})))

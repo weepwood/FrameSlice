@@ -9,7 +9,7 @@ try{
  const runtimeRequests=[];page.on('request',r=>{if(new URL(r.url()).pathname.endsWith('/player/media-chrome.js'))runtimeRequests.push(r.url())});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const file={name:'fluent-preview.mp4',mimeType:'video/mp4',buffer:Buffer.from((await readFile(new URL('../tests/fixtures/many-keyframes-h264.mp4.b64',import.meta.url),'utf8')).trim(),'base64')};
- await page.goto(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/',{waitUntil:'networkidle'});
+ await page.goto((process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench',{waitUntil:'networkidle'});
  if(runtimeRequests.length)throw Error('player runtime requested before media');
  await page.getByRole('button',{name:'隐藏检查器',exact:true}).click();await page.getByRole('button',{name:'显示检查器',exact:true}).click();
  const checkPlayer=async(player)=>{

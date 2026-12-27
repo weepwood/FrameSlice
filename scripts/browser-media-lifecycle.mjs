@@ -2,7 +2,7 @@ import {chromium} from 'playwright-core';
 import {readFile,mkdir} from 'node:fs/promises';
 import {chooseSegment,themeOption} from './select-option.mjs';
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
-const url=process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/';
+const url=(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench';
 const fixture=async name=>Buffer.from((await readFile(new URL('../tests/fixtures/'+name,import.meta.url),'utf8')).trim(),'base64');
 try{
  const page=await browser.newPage({viewport:{width:1440,height:900},acceptDownloads:true});

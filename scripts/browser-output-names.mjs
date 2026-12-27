@@ -23,7 +23,7 @@ try {
         return folder
       }
     },mode==='collision')
-    await page.goto(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')
+    await page.goto((process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench')
     await page.locator('input[type=file]').first().setInputFiles({name:'fixture.mp4',mimeType:'video/mp4',buffer})
     await page.locator('.fs-names').waitFor()
     if(mode==='split'){

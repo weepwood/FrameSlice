@@ -4,7 +4,7 @@ const name=process.env.BROWSER_ENGINE??'chromium';
 const type={chromium,firefox,webkit}[name];
 if(!type)throw Error('Unknown browser engine: '+name);
 const browser=await type.launch({headless:true,...(name==='chromium'?{executablePath:process.env.CHROME_PATH,args:['--no-sandbox']}:{})});
-const url=process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/';
+const url=(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench';
 const report={engine:name,version:browser.version()};
 try{
  const page=await browser.newPage({viewport:{width:1440,height:900},acceptDownloads:true});

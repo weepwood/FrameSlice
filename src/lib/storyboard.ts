@@ -3,7 +3,6 @@ export interface StoryboardItem {
   timestamp: number
 }
 
-const COLUMNS = 3
 const TILE_WIDTH = 300
 const TILE_HEIGHT = 170
 const CAPTION_HEIGHT = 34
@@ -40,7 +39,8 @@ async function loadImage(url: string): Promise<HTMLImageElement> {
  * Composes at most 12 existing local preview thumbnails into a JPEG contact
  * sheet. Never decodes the source video again or allocates huge image arrays.
  */
-export async function createStoryboard(items: StoryboardItem[], title: string): Promise<Blob> {
+export async function createStoryboard(items: StoryboardItem[], title: string, columns: 2|3|4 = 3, timestamps = true): Promise<Blob> {
+  const COLUMNS = columns
   if (!items.length) throw new Error('没有可用的截图预览，无法生成分镜图。')
   const samples = items.length <= 12 ? items
     : Array.from({ length: 12 }, (_, i) => items[Math.round(i * (items.length - 1) / 11)])
@@ -74,7 +74,7 @@ export async function createStoryboard(items: StoryboardItem[], title: string): 
     ctx.fillRect(x, y + TILE_HEIGHT, TILE_WIDTH, CAPTION_HEIGHT)
     ctx.fillStyle = '#e3ebe0'
     ctx.font = '12px system-ui, sans-serif'
-    ctx.fillText(stamp(item.timestamp), x + 12, y + TILE_HEIGHT + 22)
+    if (timestamps) ctx.fillText(stamp(item.timestamp), x + 12, y + TILE_HEIGHT + 22)
     ctx.textAlign = 'right'
     ctx.fillStyle = '#a8b6a9'
     ctx.fillText(String(i + 1).padStart(2, '0'), x + TILE_WIDTH - 12, y + TILE_HEIGHT + 22)

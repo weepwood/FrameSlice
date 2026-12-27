@@ -6,7 +6,7 @@ const type={chromium,firefox,webkit}[engine];if(!type)throw Error('unknown brows
 const browser=await type.launch({headless:true,...(engine==='chromium'?{executablePath:process.env.CHROME_PATH,args:['--no-sandbox']}:{})});
 try{
  const page=await browser.newPage({viewport:{width:1440,height:900}});
- const url=process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/';
+ const url=(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench';
  await page.goto(url,{waitUntil:'networkidle'});
  await page.getByRole('button',{name:'字幕工作台'}).click();
  const host=page.locator('.caption-react-host');

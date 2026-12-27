@@ -3,7 +3,7 @@ import {selectOption,themeOption} from './select-option.mjs'
 
 export async function testOutputPresets(browser){
   const context=await browser.newContext({viewport:{width:1440,height:900}})
-  const url=process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/'
+  const url=(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench'
   const button=(page,name)=>page.getByRole('button',{name,exact:true})
   const open=async page=>{
     await button(page,'管理输出预设').click()

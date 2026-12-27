@@ -1,7 +1,7 @@
 import {chromium} from 'playwright-core';
 import {readFile} from 'node:fs/promises';
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
-const url=process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/';
+const url=(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench';
 const bytes=Buffer.from((await readFile(new URL('../tests/fixtures/many-keyframes-h264.mp4.b64',import.meta.url),'utf8')).trim(),'base64');
 const file={name:'fallback.mp4',mimeType:'video/mp4',buffer:bytes};
 try{

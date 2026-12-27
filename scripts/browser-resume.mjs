@@ -10,7 +10,7 @@ try{
  const context=await browser.newContext({acceptDownloads:true,viewport:{width:1440,height:900}})
  const page=await context.newPage()
  await page.addInitScript(()=>Object.defineProperty(window,'showDirectoryPicker',{configurable:true,value:()=>navigator.storage.getDirectory()}))
- await page.goto(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')
+ await page.goto((process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench')
  await page.locator('input[type=file]').first().setInputFiles(file)
  await page.locator('.file-codec').waitFor()
  await page.getByRole('button',{name:'定时抽帧'}).click()

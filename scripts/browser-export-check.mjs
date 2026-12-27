@@ -19,7 +19,7 @@ try{
       return folder
     }})
   })
-  await page.goto(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')
+  await page.goto((process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench')
   await page.locator('input[type=file]').first().setInputFiles({name:'test.mp4',mimeType:'video/mp4',buffer})
   const panel=page.locator('#export-check')
   const button=name=>page.getByRole('button',{name,exact:true})

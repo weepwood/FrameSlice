@@ -116,8 +116,8 @@ export async function inspectContainer(file: File): Promise<ContainerInspection>
             id: `mkv:${t.number}`, kind: 'subtitle', codec: t.codecId,
             codecLabel: t.codecId || '未知轨道',
             language: t.language, name: t.name,
-            detail: t.kind==='subtitle'&&t.codecId==='S_TEXT/ASS'?'ASS 文本及样式：可提取 ASS，不含附件字体':t.codecId==='S_TEXT/UTF8'&&t.kind==='subtitle'?'内嵌 UTF-8 文本：可独立提取 VTT，暂不复制封装':'其他字幕或轨道：当前不支持',
-            selectable: canExtractText('mkv', file.name) && t.kind==='subtitle'&&['S_TEXT/UTF8','S_TEXT/ASS'].includes(t.codecId),
+            detail: t.kind==='subtitle'&&t.codecId==='S_TEXT/ASS'?'ASS 文本及样式：可提取 ASS，不含附件字体':['S_TEXT/UTF8','S_TEXT/WEBVTT'].includes(t.codecId)&&t.kind==='subtitle'?'内嵌 UTF-8 文本：可独立提取 VTT，暂不复制封装':'其他字幕或轨道：当前不支持',
+            selectable: canExtractText('mkv', file.name) && t.kind==='subtitle'&&['S_TEXT/UTF8','S_TEXT/WEBVTT','S_TEXT/ASS'].includes(t.codecId),
           })
         }
         if (unsupported.length) warnings.push('检测到当前无法复制的内嵌字幕或其他轨道；处理前必须确认不保留。')

@@ -1,5 +1,12 @@
 # FrameSlice
 
+### V3 工具箱开发版
+
+首页提供 16 个独立工具入口，支持搜索、分类和深浅主题。选择视频后可在工具间复用同一个本地文件。可直接收藏 `#/split`、`#/frames`、`#/speech` 等页面地址。文件和字幕草稿不会随地址分享，关闭前请下载需要保留的字幕。首次语音识别会下载模型。
+
+请使用 `npm run build` 后的 `npm run preview` 体验全部工具，打开预览站点的 `/FrameSlice/`。目录写入需要桌面版 Chrome 或 Edge 的 HTTPS 或 localhost 环境。高级批量任务、断点续作和完整字幕编辑器可从右上角「专业工作台」打开。
+
+
 **纯前端 · 本地媒体工作台（V1.2 系列）。**
 
 [版本变更](CHANGELOG.md) · [工作台使用指南](docs/WORKBENCH.md) · [线上应用](https://weepwood.github.io/FrameSlice/)

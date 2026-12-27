@@ -9,7 +9,7 @@ try{
   const errors=[]
   page.on('pageerror',err=>errors.push(err.message))
   page.setDefaultTimeout(9000)
-  await page.goto((process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'#tools')
+  await page.goto(((process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench')+'#tools')
   const dialog=page.getByRole('dialog',{name:'视频工具箱'})
   const opener=page.getByRole('button',{name:'打开视频工具箱'})
   const open=async()=>{if(!await dialog.isVisible())await opener.click();await dialog.waitFor()}

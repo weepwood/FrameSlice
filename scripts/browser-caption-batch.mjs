@@ -2,7 +2,7 @@ import {chromium} from 'playwright-core';
 import {readFile,mkdir} from 'node:fs/promises';
 import {themeOption} from './select-option.mjs';
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
-const url=process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/';
+const url=(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench';
 try{
  const page=await browser.newPage({viewport:{width:1440,height:900},acceptDownloads:true});
  await page.addInitScript(()=>localStorage.setItem('frameslice.jobs.v1',JSON.stringify(Array.from({length:72},(_,i)=>({id:'test-job-'+i,type:i%2?'frames':'split',asset:{id:'asset-'+i,name:'fixture-'+i+'.mp4',bytes:123,lastModified:0,mime:'video/mp4'},status:'completed',progress:1,label:'完成',createdAt:1000+i})))));
