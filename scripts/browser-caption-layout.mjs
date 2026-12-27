@@ -32,14 +32,26 @@ try{
  const checkTranscription=async()=>{
   const panel=host.locator('.transcribe-panel');
   await panel.waitFor();
-  await panel.evaluate(el=>{
+  await panel.evaluate(async el=>{
    const tab=el.closest('.caption-tab-content'),bounds=tab.getBoundingClientRect();
    if(tab.scrollWidth>tab.clientWidth+1)throw Error('transcription settings overflow');
-   for(const item of el.querySelectorAll('.settings-grid>*,.transcribe-bottom')){
+   const grid=el.querySelector('.settings-grid'),footer=el.querySelector('.transcribe-bottom');
+   if(grid.scrollWidth>grid.clientWidth+1)throw Error('transcription grid overflow');
+   const area=grid.getBoundingClientRect();
+   if(area.bottom>footer.getBoundingClientRect().top+1)throw Error('settings overlap transcription action');
+   for(const item of [footer,...grid.children]){
+    if(item!==footer){
+     grid.scrollTop+=item.getBoundingClientRect().top-area.top;
+     await new Promise(requestAnimationFrame);
+     const field=item.getBoundingClientRect();
+     if(field.top<area.top-1||field.bottom>area.bottom+1)throw Error('unreachable transcription setting '+item.textContent);
+    }
     const box=item.getBoundingClientRect();
     if(!box.height||box.top<bounds.top-1||box.bottom>bounds.bottom+1)
      throw Error('transcription controls clipped '+JSON.stringify({tab:bounds.toJSON(),item:box.toJSON(),width:el.clientWidth,viewport:[innerWidth,innerHeight]}));
    }
+   grid.scrollTop=0;
+   if(footer.getBoundingClientRect().bottom>bounds.bottom+1)throw Error('transcription action moved');
   });
  };
  await checkTranscription();

@@ -94,6 +94,11 @@
 .app-shell .caption-editor-layout .timeline-track .playhead{width:1px}
 .app-shell .caption-editor-layout .caption-tab-content:not(.caption-cues-panel){padding:14px 12px}
 .app-shell .caption-editor-layout .transcribe-panel{container:transcription / inline-size;padding:0;margin:0;background:transparent}
+/* The timeline can leave less than 200px above the dock. Keep actions outside the settings scroller. */
+.caption-editor-layout[data-stacked=false] .transcribe-panel{display:flex;flex-direction:column;max-height:100%}
+.caption-editor-layout[data-stacked=false] .transcribe-panel .settings-grid{overflow:auto;min-height:76px;grid-auto-rows:max-content}
+.caption-editor-layout[data-stacked=false] .transcribe-panel .transcribe-bottom{flex:none}
+.caption-editor-layout[data-stacked=false] .transcribe-panel .task-status{flex:none}
 .caption-tool-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin:0 0 16px}
 .caption-tool-heading strong{font-size:14px;color:var(--fs-text);font-weight:600}
 .caption-tool-heading p{font-size:11px;line-height:1.6;color:var(--fs-muted);margin:4px 0 0}
