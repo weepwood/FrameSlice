@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { direct, writable, canListen } from './downloads'
 import { computed, ref, watch, shallowRef, onUnmounted } from 'vue'
 import { media, container, run, folder, reset } from './session'
 import { runContainerInWorker } from '../lib/container-client'
@@ -215,7 +216,7 @@ function attach(e: Event) {
       <template v-if="files.length">
         <div class="stat" v-for="(name, i) in files" :key="name">
           <span>文件名</span><strong>{{ name }}</strong>
-          <button v-if="extract" @click="preview(picked[i].id)">
+          <button v-if="extract" :disabled="mode === 'audio' && !canListen" @click="preview(picked[i].id)">
             {{ mode === 'audio' ? '试听' : '预览' }}
           </button>
         </div>
@@ -268,6 +269,7 @@ function attach(e: Event) {
       <button
         class="primary wide"
         :disabled="
+          !writable ||
           (mode === 'mute' && !audioCount) ||
           !confirmed ||
           !selected.length ||
@@ -275,7 +277,7 @@ function attach(e: Event) {
         "
         @click="submit"
       >
-        {{ names[mode as keyof typeof names] }} · 选择目录
+        {{ names[mode as keyof typeof names] }}{{ direct ? ' · 选择目录' : '' }}
       </button>
       <div v-for="r in results" :key="r.filename" class="entry">
         {{ r.filename }}<small>已验证 · {{ humanBytes(r.bytes) }}</small>

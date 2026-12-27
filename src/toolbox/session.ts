@@ -1,3 +1,4 @@
+import { staged, prepare, finish } from './downloads'
 import { ref, shallowRef, watch } from 'vue'
 import { workspace, type JobContext, type JobType } from '../core/workspace'
 import { inspectWithWorker } from '../lib/worker-client'
@@ -36,6 +37,7 @@ export function clearMedia() {
   scanError.value = ''
 }
 export const scanError = ref('')
+let batch: Awaited<ReturnType<typeof prepare>> | undefined
 let active: AbortController | undefined
 export function cancel() {
   active?.abort()
@@ -45,6 +47,12 @@ export function reset() {
   progress.value = 0
 }
 export async function folder(signal: AbortSignal, tool: string, selected?: FileSystemDirectoryHandle) {
+  if (staged) {
+    signal.throwIfAborted()
+    batch = await prepare()
+    directory.value = '浏览器临时空间 · 在任务中心下载与清理'
+    return batch.dir
+  }
   if (!supportsFolderWrite())
     throw Error('保存到目录需要桌面 Chrome 或 Edge，请通过 HTTPS 或 localhost 打开。')
   const parent = selected ?? (await chooseFolder())
@@ -65,6 +73,10 @@ export async function run(type: JobType, work: Work, file = media.value) {
     message.value = await workspace.run(type, file, signal, async (ctx) => {
       const result = await work(file, signal, {
         ...ctx,
+        checkpoint(name) {
+          batch?.names.add(name)
+          ctx.checkpoint(name)
+        },
         progress(p, l) {
           progress.value = p
           if (l) message.value = l
@@ -81,6 +93,15 @@ export async function run(type: JobType, work: Work, file = media.value) {
       message.value = directory.value ? '已取消，已完成的文件保留在输出目录。' : '已取消'
     else error.value = friendlyError(e)
   } finally {
+    if (batch) {
+      try {
+        await finish(batch)
+      } catch (e) {
+        error.value = (error.value + ' 浏览器输出登记失败：' + friendlyError(e)).trim()
+      } finally {
+        batch = undefined
+      }
+    }
     busy.value = false
     active = undefined
   }

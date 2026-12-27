@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { direct, writable, canCapture } from './downloads'
 import { computed, ref, watch, onUnmounted } from 'vue'
 import { video, media, run, folder, reset } from './session'
 import { runWorkerJob } from '../lib/worker-client'
@@ -32,7 +33,9 @@ const interval = computed(() =>
       : step.value,
 )
 const count = computed(() =>
-  plannedFrameCount(video.value?.duration ?? 0, interval.value, start.value, end.value),
+  !canCapture || !video.value?.hasDecodableVideo
+    ? 0
+    : plannedFrameCount(video.value?.duration ?? 0, interval.value, start.value, end.value),
 )
 const shots = ref<(FrameSnapshot & { url: string; selected: boolean })[]>([])
 const chosen = computed(() => shots.value.filter((s) => s.selected))
@@ -207,13 +210,20 @@ function saveChosen() {
       <small v-if="strategy === 'keyframes'"
         >按视频实际关键帧采样。均匀预览最多 12 张，全部导出按实际数量处理。</small
       ><small v-else>预计 {{ count }} 个采样点 · 均匀预览最多 12 张，批量上限 10,000 张</small>
-      <p class="warning" v-if="video && !count">请检查起止时间、间隔和采样数量。</p>
+      <p class="warning" v-if="video?.hasDecodableVideo && canCapture && !count">
+        请检查起止时间、间隔和采样数量。
+      </p>
       <div class="row actions">
         <button :disabled="!count" :class="{ primary: mode === 'sheet' }" @click="generate(false)">
           {{ mode === 'sheet' ? '生成拼图' : '生成预览' }}
         </button>
-        <button v-if="mode !== 'sheet'" :disabled="!count" class="primary" @click="generate(true)">
-          全部导出到目录
+        <button
+          v-if="mode !== 'sheet'"
+          :disabled="!writable || !count"
+          class="primary"
+          @click="generate(true)"
+        >
+          {{ direct ? '全部导出到目录' : '全部导出' }}
         </button>
       </div>
     </div>
@@ -252,7 +262,7 @@ function saveChosen() {
         </div>
         <div class="row actions">
           <button @click="toggleAll">{{ chosen.length === shots.length ? '取消全选' : '全选' }}</button
-          ><button class="primary" :disabled="!chosen.length" @click="saveChosen">
+          ><button class="primary" :disabled="!writable || !chosen.length" @click="saveChosen">
             保存选中（{{ chosen.length }}）
           </button>
           <button v-if="chosen.length === 1" @click="downloadBlob(chosen[0].blob, chosen[0].name)">

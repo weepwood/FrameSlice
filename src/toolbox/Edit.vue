@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { direct, writable } from './downloads'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { media, sourceUrl, video, run, folder, reset } from './session'
 import { inspectWithWorker, analyzeWithWorker } from '../lib/worker-client'
@@ -30,6 +31,15 @@ const original = shallowRef<File[]>([...files.value])
 if (media.value && video.value) details.value.set(media.value, video.value)
 const duration = computed(() => files.value.reduce((n, f) => n + (details.value.get(f)?.duration ?? 0), 0))
 const complete = computed(() => files.value.every((f) => details.value.has(f)))
+const incompatible = computed(() =>
+  files.value.findIndex((f) => {
+    const info = details.value.get(f)
+    return (
+      !/\.(mp4|m4v|mov)$/i.test(f.name) ||
+      (!!info && (info.videoTracks !== 1 || info.audioTracks > 8 || info.otherTracks > 0))
+    )
+  }),
+)
 const mismatch = computed(() => {
   const first = details.value.get(files.value[0])
   return (
@@ -124,9 +134,21 @@ function scan() {
     return '找到 ' + keys.value.length + ' 个安全切点'
   })
 }
+const trimIssue = computed(() => {
+  if (mode !== 'trim' || !media.value) return ''
+  if (!/\.(mp4|mov|m4v)$/i.test(media.value.name)) return '无损截取仅支持 MP4、M4V 和 MOV。'
+  const v = video.value
+  if (v && (v.audioTracks > 1 || v.videoTracks !== 1 || v.otherTracks))
+    return '截取要求一条视频轨、至多一条音轨且不含其他轨道。请先在转换封装中选择需要保留的轨道。'
+  return ''
+})
 const valid = computed(() =>
   mode === 'merge'
-    ? files.value.length >= 2 && files.value.length <= 50 && complete.value && !mismatch.value
+    ? files.value.length >= 2 &&
+      files.value.length <= 50 &&
+      complete.value &&
+      incompatible.value < 0 &&
+      !mismatch.value
     : keys.value.includes(start.value) &&
       end.value > start.value &&
       (keys.value.includes(end.value) || end.value === video.value?.duration),
@@ -148,12 +170,26 @@ function submit() {
           range: { start: start.value, end: end.value },
           mergeFiles: [...files.value],
           allowAacPreroll: allow.value,
+          alignAacTail: allow.value,
         },
         signal,
         {
           onProgress: ctx.progress,
           onOutput(o) {
-            result.value = o.filename + ' · ' + humanBytes(o.bytes)
+            result.value =
+              o.filename +
+              ' · ' +
+              humanBytes(o.bytes) +
+              (o.excludedAacPreroll?.packets
+                ? ' · 已排除 ' + o.excludedAacPreroll.packets + ' 个 AAC 预滚包'
+                : '') +
+              (o.adjustedAacTails?.length
+                ? ' · 调整末包 ' +
+                  o.adjustedAacTails.length +
+                  ' 次，最大 ' +
+                  (Math.max(...o.adjustedAacTails.map(Math.abs)) * 1000).toFixed(2) +
+                  ' 毫秒'
+                : '')
             ctx.checkpoint(o.filename)
           },
         },
@@ -195,7 +231,8 @@ function submit() {
     <div v-else class="panel">
       <h3>截取范围</h3>
       <video v-if="sourceUrl" :src="sourceUrl" controls playsinline preload="metadata" ref="player" />
-      <button :disabled="!video" @click="scan">扫描安全切点</button>
+      <p class="warning" v-if="trimIssue">{{ trimIssue }} <a href="#/remux">转换封装 →</a></p>
+      <button :disabled="!video || !!trimIssue" @click="scan">扫描安全切点</button>
       <template v-if="keys.length"
         ><div class="row actions">
           <button @click="mark('start')">取当前帧前的安全起点</button
@@ -226,13 +263,17 @@ function submit() {
           <span v-for="(f, i) in files" :key="i" :style="{ flex: details.get(f)?.duration || 1 }" />
         </div>
         <div class="stat">
-          合并时长<strong>{{ humanTime(duration) }}</strong>
+          预计合并时长<strong>{{ humanTime(duration) }}</strong>
         </div>
         <div class="stat">
           源文件合计<strong>{{ humanBytes(files.reduce((n, f) => n + f.size, 0)) }}</strong>
         </div>
         <div class="stat">输出文件<strong>frameslice-merged.mp4</strong></div>
-        <p v-if="mismatch" class="warning">所选视频的编码、分辨率或音轨不一致，请移除不兼容文件。</p>
+        <p v-if="incompatible >= 0" class="warning">
+          第 {{ incompatible + 1 }} 段不符合 MP4/MOV
+          单视频轨、至多八条音轨且无其他轨道的要求。请移除，或先通过转换封装选择所需轨道。
+        </p>
+        <p v-else-if="mismatch" class="warning">所选视频的编码、分辨率或音轨不一致，请移除不兼容文件。</p>
         <p v-else-if="!complete" class="warning">存在无法读取的视频，请移除后重新添加。</p>
       </template>
       <template v-else-if="valid && video && media">
@@ -255,23 +296,18 @@ function submit() {
         </div>
       </template>
       <p v-if="mode === 'merge'">
-        实验功能。请使用 2 至 50
-        个编码配置一致的单视频轨文件，最多八条音轨。要求音画完整对齐，不支持内嵌字幕。接缝处可能存在音频差异。
+        实验功能。请使用 2 至 50 个编码配置一致的 MP4、MOV 或 M4V
+        文件。音视频须从零开始，不支持内嵌字幕。以画面时长为准，预估可能包含音轨填充。
       </p>
-      <p v-else>实验功能。按安全关键帧截取，保留区间内的原始音视频包。暂不支持多音轨和内嵌字幕。</p>
-      <label
-        v-if="mode === 'merge' ? files.some((f) => details.get(f)?.audioTracks) : video?.audioTracks"
-        class="check"
-        ><input type="checkbox" v-model="allow" />允许排除起点之前的 AAC 预滚包{{
-          mode === 'merge' ? '（可选）' : '（如存在）'
-        }}</label
+      <p v-else>
+        实验功能。按安全关键帧截取，保留区间内的原始音视频包。按包起点保留区间内音频，首个音频包可能略晚于画面。暂不支持多音轨和内嵌字幕。
+      </p>
+      <label v-if="mode === 'merge' && files.some((f) => details.get(f)?.audioTracks)" class="check"
+        ><input type="checkbox" v-model="allow" />允许排除播放前的 AAC 预滚包，并把末包时长对齐画面（最多一个
+        AAC 包且不超过 50 毫秒）。接缝可能有轻微听感差异。</label
       >
-      <button
-        class="primary wide"
-        :disabled="!valid || (mode === 'trim' && !!video?.audioTracks && !allow)"
-        @click="submit"
-      >
-        {{ mode === 'merge' ? '选择目录并合并' : '保存片段' }}
+      <button class="primary wide" :disabled="!valid || !writable || !!trimIssue" @click="submit">
+        {{ mode === 'merge' ? (direct ? '选择目录并合并' : '合并视频') : '保存片段' }}
       </button>
       <p>{{ result }}</p>
     </div>

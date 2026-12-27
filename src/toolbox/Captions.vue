@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { canListen } from './downloads'
 import { ref, computed, watch, onUnmounted } from 'vue'
 import {
   transcriptSource,
@@ -245,7 +246,7 @@ function download() {
         >
         <p>首次使用需联网下载模型，识别在本地进行。长视频建议在专业工作台分段处理。</p>
         <button
-          :disabled="!media || (!!container && !audioTracks.length)"
+          :disabled="!canListen || !media || (!!container && !audioTracks.length)"
           class="primary wide"
           @click="transcribe"
         >

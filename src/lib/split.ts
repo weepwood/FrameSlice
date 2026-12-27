@@ -152,6 +152,7 @@ export async function splitVideo(options: SplitOptions): Promise<SplitResult[]> 
     const originalGroups=groups;groups=safeGopGroups(groups)
     const safeTimes=new Set(groups.map(g=>g.time)),unsafeTimes=new Set(originalGroups.filter(g=>!safeTimes.has(g.time)).map(g=>g.time))
     if(options.manualCuts?.some(t=>unsafeTimes.has(t))||options.range&&(unsafeTimes.has(options.range.start)||unsafeTimes.has(options.range.end)))throw Error('所选关键帧存在跨 GOP 前置画面（开放 GOP），无法独立无损切割，请选择其他边界')
+    const range=options.range?selectGopRange(groups,duration,options.range.start,options.range.end):null
     const excludedPreroll=emptyCoverage()
     // Add audio payload sizes to the GOP containing the corresponding presentation time.
     if (audioSink) {
@@ -163,6 +164,9 @@ export async function splitVideo(options: SplitOptions): Promise<SplitResult[]> 
         if (!Number.isSafeInteger(packet.byteLength) || packet.byteLength < 0) {
           throw new Error('音频媒体包的字节大小无效。')
         }
+        // An explicit trim excludes packets outside its half-open presentation interval.
+        // A full split must still account for every original packet.
+        if(options.range && (packet.timestamp<options.range.start || packet.timestamp>=options.range.end))continue
         if(excludedPreroll.packets===0&&isLeadingAacPreroll(audioCodec,packet,groups[0].time)){
           addCoverage(excludedPreroll,packet);continue
         }
@@ -174,7 +178,6 @@ export async function splitVideo(options: SplitOptions): Promise<SplitResult[]> 
         group.bytes += packet.byteLength
       }
     }
-    const range=options.range?selectGopRange(groups,duration,options.range.start,options.range.end):null
     const packed = range?[range.groups]:options.manualCuts?.length ? planManualGroups(groups,options.manualCuts) : maxSeconds === undefined
       ? planGroups(groups, maxBytes)
       : planGroupsByDuration(groups, duration, maxSeconds)
@@ -230,7 +233,7 @@ export async function splitVideo(options: SplitOptions): Promise<SplitResult[]> 
       const videoSource = new EncodedVideoPacketSource(videoCodec)
       output.addVideoTrack(videoSource, { rotation: await video.getRotation() })
       const audioSource = audioCodec ? new EncodedAudioPacketSource(audioCodec) : null
-      if (audioSource) output.addAudioTrack(audioSource)
+      if (audioSource && audio) output.addAudioTrack(audioSource,{languageCode:await audio.getLanguageCode()||'und',name:await audio.getName()||''})
       const videoTime: TrackTimeline = { start: Infinity, end: -Infinity, maxPacketDuration: 0 }
       const audioTime: TrackTimeline = { start: Infinity, end: -Infinity, maxPacketDuration: 0 }
       const copiedVideo=emptyCoverage(),copiedAudio=emptyCoverage()
@@ -281,9 +284,10 @@ export async function splitVideo(options: SplitOptions): Promise<SplitResult[]> 
             await yieldForCancellation(++audioPacketsProcessed, signal)
             if (packet.timestamp >= endTime) break
             if (packet.timestamp < startTime) continue
+            const packetDuration=options.range?Math.min(packet.duration,endTime-packet.timestamp):packet.duration
             const shifted = new EncodedPacket(
               packet.data, packet.type, packet.timestamp - startTime,
-              packet.duration, packet.sequenceNumber, packet.byteLength, packet.sideData,
+              packetDuration, packet.sequenceNumber, packet.byteLength, packet.sideData,
             )
             await audioSource.add(shifted, first ? { decoderConfig: audioConfig } : undefined)
             includePacketTime(audioTime, shifted)

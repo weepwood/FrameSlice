@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { direct, writable } from './downloads'
 import { computed, ref, watch, shallowRef } from 'vue'
 import { chooseFolder } from '../lib/storage'
 import { readAccess } from '../lib/export-check'
@@ -134,7 +135,7 @@ function start(preview: boolean) {
         >
         <label class="check"><input type="checkbox" v-model="deep" />逐包深度校验</label>
       </details>
-      <div class="stat">
+      <div class="stat" v-if="direct">
         保存位置<strong>{{ destination?.name || '导出时选择' }}</strong
         ><button @click="pickFolder">{{ destination ? '更换目录' : '选择目录' }}</button>
       </div>
@@ -173,8 +174,12 @@ function start(preview: boolean) {
         ><input type="checkbox" v-model="allow" />同意排除起点前的 {{ preroll }} 个 AAC 预滚包</label
       >
       <div class="row actions">
-        <button class="primary wide" :disabled="!plan.length || (!!preroll && !allow)" @click="start(false)">
-          {{ destination ? '开始分割' : '选择目录并分割' }}
+        <button
+          class="primary wide"
+          :disabled="!writable || !plan.length || (!!preroll && !allow)"
+          @click="start(false)"
+        >
+          {{ destination || !direct ? '开始分割' : '选择目录并分割' }}
         </button>
       </div>
     </div>

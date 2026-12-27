@@ -14,6 +14,16 @@ import {
   RefreshCw,
   ArrowDown,
 } from 'lucide-vue-next'
+import {
+  direct,
+  staged,
+  canCapture,
+  canListen,
+  batches,
+  refreshBatches,
+  download,
+  discard,
+} from './downloads'
 import { tools } from './catalog'
 import {
   media,
@@ -45,6 +55,18 @@ import './pages.css'
 const route = () => location.hash.replace(/^#\/?/, '')
 const page = ref(route()),
   current = computed(() => tools.find((t) => t[0] === page.value))
+const needsFolder = computed(() =>
+  ['merge', 'trim', 'audio', 'subtitle', 'split', 'mute', 'remux', 'mux', 'frames', 'smart'].includes(
+    page.value,
+  ),
+)
+const capturePage = computed(() => ['sheet', 'smart', 'frames'].includes(page.value))
+function restoreDownloads() {
+  void refreshBatches().catch(() => {
+    error.value = '无法读取浏览器临时空间，请检查网站存储权限。'
+  })
+}
+if (staged) restoreDownloads()
 const search = ref(''),
   group = ref('全部'),
   picker = ref<HTMLInputElement>(),
@@ -107,6 +129,7 @@ function navigate() {
     group.value = '全部'
   }
   page.value = route()
+  if (page.value === 'jobs') restoreDownloads()
   reset()
   root.value?.scrollTo(0, 0)
 }
@@ -200,6 +223,22 @@ function pick(e: Event) {
     <div class="wrap body">
       <template v-if="page === 'jobs'">
         <h1>任务中心</h1>
+        <p class="warning" v-if="error">{{ error }}</p>
+        <template v-if="staged"
+          ><section class="panel" v-for="b in batches" :key="b.id">
+            <div class="row">
+              <strong class="grow"
+                >临时输出 · {{ new Date(Number(b.id.slice(0, 13))).toLocaleString() }}</strong
+              ><button @click="discard(b)">清除此组</button>
+            </div>
+            <div class="scroll">
+              <div v-for="n in b.names" :key="n" class="entry row">
+                <span class="grow">{{ n }}</span
+                ><button @click="download(b, n)">下载文件</button>
+              </div>
+            </div>
+          </section></template
+        >
         <p>当前浏览器的处理记录 · 批量任务与断点续作请前往专业工作台</p>
         <div class="panel">
           <p v-if="!jobs.length">还没有任务，<a href="#/">选择工具</a> 开始处理。</p>
@@ -348,13 +387,31 @@ function pick(e: Event) {
           role="status"
         >
           <div class="row">
-            <span class="grow" :class="{ warning: error }">{{ error || message }}</span
+            <span style="margin-right: 8px" class="grow" :class="{ warning: error }">{{
+              error || message
+            }}</span
             ><strong v-if="busy">{{ Math.round(progress * 100) }}%</strong
             ><button v-if="busy" @click="cancel">取消</button>
           </div>
           <progress v-if="busy" :value="progress" max="1" /><small v-if="directory"
             >输出目录　{{ directory }}</small
           >
+        </div>
+        <p class="warning" v-if="capturePage && (!canCapture || (video && !video.hasDecodableVideo))">
+          此浏览器缺少可用的视频解码或离屏画布能力，无法抽取当前画面。请使用支持该编码的桌面 Chrome 或 Edge。
+        </p>
+        <p class="warning" v-else-if="!canListen && (page === 'speech' || page === 'audio')">
+          当前浏览器缺少音频解码能力，无法试听或转录。
+        </p>
+        <p v-if="needsFolder && !direct" :class="staged ? 'note' : 'warning'">
+          {{
+            staged
+              ? '输出暂存在浏览器中，占用网站存储。完成后请在任务中心逐个下载并清理。大文件建议使用桌面 Chrome 或 Edge 直接保存。'
+              : '浏览器无法写入目录或本地临时文件。文件导出请用桌面 Chrome 或 Edge 并通过 HTTPS 或 localhost 打开。'
+          }}
+        </p>
+        <div v-if="staged && directory && !busy && batches.length" class="panel row">
+          <a href="#/jobs">前往任务中心下载与清理 →</a>
         </div>
         <fieldset :disabled="busy" :key="page">
           <Split v-if="page === 'split'" />
