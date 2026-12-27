@@ -110,3 +110,7 @@
   .fs-range-actions kbd {display:none}
   .fs-range-actions .fs-tool-button {min-height:38px;flex:auto;justify-content:center}
 }
+.fs-workbench .fs-open-tools{border:0;background:transparent;color:var(--fs-text);font:inherit;cursor:pointer;min-width:0}
+.fs-open-tools>svg{color:var(--fs-muted);flex:none}
+.fs-open-tools:hover>svg{color:var(--fs-accent)}
+@media(max-width:420px){.fs-open-tools>svg{display:none}}

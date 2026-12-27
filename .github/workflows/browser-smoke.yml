@@ -66,6 +66,7 @@ jobs:
           APP_URL: http://127.0.0.1:4173/FrameSlice/
         run: |
           node scripts/browser-smoke.mjs
+          node scripts/browser-toolbox.mjs
           node scripts/browser-export-check.mjs
           node scripts/browser-output-names.mjs
           node scripts/browser-resume.mjs

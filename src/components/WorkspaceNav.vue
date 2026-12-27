@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {Image, Layers2, Scissors, Subtitles} from 'lucide-vue-next'
+import {LayoutGrid, Image, Layers2, Scissors, Subtitles} from 'lucide-vue-next'
 
 const tools = [
   {id:'split', name:'视频分割', icon:Scissors},
@@ -9,13 +9,14 @@ const tools = [
 ] as const
 type Workspace = typeof tools[number]['id']
 defineProps<{current:Workspace; source:Exclude<Workspace,'jobs'>; busy:boolean; activeJobs:number}>()
-defineEmits<{navigate:[Workspace]}>()
+defineEmits<{navigate:[Workspace];toolbox:[]}>()
 </script>
 <template>
-  <div class="identity">
+  <button type="button" class="identity fs-open-tools" aria-label="打开视频工具箱" title="视频工具箱" aria-haspopup="dialog" @click="$emit('toolbox')">
     <div class="mark" aria-hidden="true"><span></span><span></span><span></span></div>
     <div class="brand-lockup"><strong>FrameSlice</strong></div>
-  </div>
+    <LayoutGrid :size="16" aria-hidden="true"/>
+  </button>
   <nav class="sidebar-nav" aria-label="工具导航">
     <button v-for="tool in tools" :key="tool.id" type="button" class="nav-item"
       :class="{active:current===tool.id}" :aria-current="current===tool.id?'page':undefined"

@@ -35,7 +35,7 @@ import { createExportManifest } from './lib/manifest.mjs'
 import { createStoryboard } from './lib/storyboard'
 import CaptionWorkspace from './components/CaptionWorkspace.vue'
 import {readResetResult} from './lib/reset-storage'
-import ContainerWorkspace from './components/ContainerWorkspace.vue'
+const ContainerWorkspace=defineAsyncComponent(()=>import('./components/ContainerWorkspace.vue'))
 import MediaTimeline from './components/MediaTimeline.vue'
 import {SplitterGroup,SplitterPanel,SplitterResizeHandle,SliderRoot,SliderTrack,SliderRange,SliderThumb,CollapsibleRoot,CollapsibleTrigger,CollapsibleContent} from 'reka-ui'
 import MediaResourceLibrary from './components/MediaResourceLibrary.vue'
@@ -55,6 +55,35 @@ import { loadBatch } from './core/batch-journal'
 import {nearestKey} from './lib/timeline-index.mjs'
 import { sampleFingerprint } from './core/source-identity'
 
+import {toolDestination,type ToolChoice} from './lib/tool-choice'
+const Toolbox=defineAsyncComponent(()=>import('./components/Toolbox.vue'))
+const toolsOpen=ref(location.hash==='#tools')
+const toolChoice=ref<ToolChoice>()
+const toolsBlocked=computed(()=>loading.value||analyzing.value||planning.value||choosingFolder.value||containerBusy.value||status.value==='running')
+function closeTools(){
+  toolsOpen.value=false
+  if(location.hash==='#tools')history.replaceState(null,'',location.pathname+location.search)
+  nextTick(()=>document.querySelector<HTMLButtonElement>('.fs-open-tools')?.focus())
+}
+function syncTools(){toolsOpen.value=location.hash==='#tools'}
+onMounted(()=>window.addEventListener('hashchange',syncTools))
+onBeforeUnmount(()=>window.removeEventListener('hashchange',syncTools))
+function chooseTool(choice:ToolChoice){
+  if(toolsBlocked.value)return
+  const target=toolDestination(choice.id)
+  closeTools()
+  navigateWorkspace(target==='container'?'split':target)
+  if(target==='split'||target==='container')changeVideoTool(target)
+  if(target==='frames'&&!resumeSession.value&&!resumeEnabled.value){
+    if(choice.id==='smart')frameStrategy.value='sharpest'
+    if(choice.id==='frames')frameStrategy.value='interval'
+  }
+  toolChoice.value=choice.id==='smart'&&(resumeSession.value||resumeEnabled.value)?{...choice,hint:'续作任务已保留当前策略。关闭续作或新建任务后再选择智能抽帧。'}:choice
+  nextTick(()=>{
+    const selector=choice.id==='keys'?'.fs-analysis':choice.id==='smart'?'#export-strategy':'.fs-workspace-header'
+    document.querySelector(selector)?.scrollIntoView({block:'nearest'})
+  })
+}
 const ExportCheck=defineAsyncComponent(()=>import('./components/ExportCheck.vue'))
 type Mode = 'split' | 'frames' | 'captions'
 type Status = 'idle' | 'running' | 'done' | 'error' | 'canceled'
@@ -481,6 +510,8 @@ function acceptSubtitleHandoff(event: Event) {
   const data = (event as CustomEvent<{ file: File; subtitle: File }>).detail
   if (!data || !(data.file instanceof File) || !(data.subtitle instanceof File) ||
     status.value === 'running' || containerBusy.value) return
+  toolChoice.value=undefined
+  showJobs.value=false
   subtitleHandoff.value = { file: data.file, subtitle: data.subtitle }
   containerVisited.value = true
   videoTool.value = 'container'
@@ -491,9 +522,11 @@ onMounted(() => window.addEventListener('frameslice:subtitle-package', acceptSub
 function changeVideoTool(next: 'split' | 'container') {
   if (containerBusy.value || status.value === 'running' || videoTool.value === next) return
   if (next === 'container') containerVisited.value = true
+  toolChoice.value=undefined
   videoTool.value = next
 }
 function navigateWorkspace(next: Mode | 'jobs') {
+  toolChoice.value=undefined
   if (next === 'jobs') {
     jobsVisited.value = showJobs.value = true
   } else if (next === mode.value) {
@@ -514,6 +547,7 @@ function changeMode(next: Mode) {
   }
   // Switching between video tools resets the prior tool's result, but entering
   // and leaving the subtitle editor must not destroy either workspace's state.
+  toolChoice.value=undefined
   if (mode.value !== 'captions' && next !== 'captions') {
     resetOutput()
     errorText.value = ''
@@ -754,10 +788,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <Toolbox v-if="toolsOpen" :busy="toolsBlocked" @choose="chooseTool" @close="closeTools"/>
   <SplitterGroup id="frameslice-workbench" direction="horizontal" auto-save-id="frameslice-workbench-v2" :keyboard-resize-by="1" class="app-shell fs-workbench fs-reka-workbench" :class="{ 'caption-active': mode === 'captions'&&!showJobs, 'jobs-active':showJobs, 'inspector-hidden':!inspectorOpen }" :style="{'--fs-left-width':leftWidth+'px','--fs-right-width':rightWidth+'px'}">
     <SplitterPanel id="frameslice-resources" :order="1" size-unit="px" :default-size="leftWidth" :min-size="190" :max-size="320" as="aside" class="sidebar">
       <WorkspaceNav :source="mode" :current="showJobs?'jobs':mode" :busy="status==='running'||containerBusy" :active-jobs="activeJobs"
-        @navigate="navigateWorkspace"/>
+        @navigate="navigateWorkspace" @toolbox="toolsOpen=true"/>
       <div class="fs-sidebar-collections">
       <MediaResourceLibrary :assets="mediaLibrary" :current="file" :disabled="status==='running'||containerBusy" @import="importMedia" @select="loadFile" @remove="removeMedia"/>
       <CollapsibleRoot class="fs-job-history">
@@ -777,7 +812,7 @@ onBeforeUnmount(() => {
     </SplitterPanel>
     <SplitterResizeHandle id="frameslice-resource-handle" class="fs-reka-handle" aria-label="调整资源栏宽度" :disabled="!wideLayout"/>
     <SplitterPanel id="frameslice-editor" :order="2" :min-size="30" as="main" class="workspace">
-      <WorkspaceHeader :title="pageDescriptor.title" :description="pageDescriptor.description" :icon="pageDescriptor.icon">
+      <WorkspaceHeader :title="(!showJobs && toolChoice?.title)||pageDescriptor.title" :description="(!showJobs && toolChoice?.hint)||pageDescriptor.description" :icon="pageDescriptor.icon">
         <WorkbenchButton v-if="wideLayout&&!showJobs&&mode!=='captions'&&!(mode==='split'&&videoTool==='container')" :label="inspectorOpen?'隐藏检查器':'显示检查器'" :aria-pressed="inspectorOpen" class="fs-inspector-toggle" @click="inspectorOpen=!inspectorOpen;saveLayout()"><PanelRight :size="16"/><span>检查器</span></WorkbenchButton><div ref="actionTarget" class="fs-primary-target"></div>
       </WorkspaceHeader>
       <JobCenter v-if="jobsVisited" v-show="showJobs" :jobs="recentJobs" :labels="jobLabels" :states="jobStates" @retry="job=>{showJobs=false;requestRetry(job)}" @clear="clearJobHistory"/>
@@ -791,7 +826,7 @@ onBeforeUnmount(() => {
           <button type="button" :class="{ active: videoTool === 'split' }" :aria-pressed="videoTool==='split'" :disabled="status === 'running' || containerBusy" @click="changeVideoTool('split')"><Scissors :size="15"/> 无损分割</button>
           <button type="button" :class="{ active: videoTool === 'container' }" :aria-pressed="videoTool==='container'" :disabled="status === 'running' || containerBusy" @click="changeVideoTool('container')"><PackageOpen :size="15"/> 轨道提取与封装</button>
         </div></div>
-        <ContainerWorkspace v-if="containerVisited" v-show="mode === 'split' && videoTool === 'container'" :initial-file="file" :handoff="subtitleHandoff" @busy="containerBusy = $event"/>
+        <ContainerWorkspace :choice="toolChoice" v-if="containerVisited" v-show="mode === 'split' && videoTool === 'container'" :initial-file="file" :handoff="subtitleHandoff" @busy="containerBusy = $event"/>
         <div v-show="mode !== 'split' || videoTool === 'split'">
         <input ref="fileInput" type="file" accept="video/*,.mp4,.m4v,.mov,.mkv,.webm" class="visually-hidden" @change="onInputChange" />
         <ImportSurface v-if="!file" :frames="mode==='frames'" :dragging="dragging"
