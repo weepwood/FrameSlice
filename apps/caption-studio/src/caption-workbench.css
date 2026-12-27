@@ -10,7 +10,7 @@
 .app-shell.embedded .caption-action-toolbar .btn,.caption-action-toolbar .fs-caption-fluent-button{min-height:32px}
 .app-shell.embedded .caption-action-toolbar .caption-more{border-color:transparent;background:transparent}
 .app-shell.embedded .caption-editor-layout{--ce-pad:12px;--ce-cue-lane:40px}
-.app-shell.embedded .caption-editor-layout :is(.main-column,.side-panel){border-radius:6px;box-shadow:none;border:1px solid var(--fs-border)}
+.app-shell.embedded .caption-editor-layout :is(.main-column,.side-panel){border-radius:var(--fs-panel-radius);box-shadow:var(--fs-panel-shadow);border:1px solid var(--fs-border)}
 .app-shell .caption-editor-layout .video-panel>.section-title{min-height:36px;padding:6px var(--ce-pad)}
 .caption-viewer-heading,.caption-inspector-heading>div{display:flex;align-items:center;gap:7px;min-width:0}
 .caption-viewer-heading>svg,.caption-inspector-heading svg{color:var(--fs-muted);flex:none}
@@ -73,7 +73,7 @@
 .caption-editor-layout .caption-upper-part{min-height:0}
 .caption-editor-layout .caption-upper-part>.caption-panel-group{height:100%}
 .caption-editor-layout .caption-timeline-part{min-height:0;display:flex;flex-direction:column}
-.app-shell .caption-editor-layout .caption-timeline-part>.timeline{border:1px solid var(--fs-border);border-radius:6px;box-shadow:none;background:var(--fs-surface);margin:0;min-height:0;height:100%}
+.app-shell .caption-editor-layout .caption-timeline-part>.timeline{border:1px solid var(--fs-border);border-radius:var(--fs-panel-radius);box-shadow:var(--fs-panel-shadow);background:var(--fs-surface);margin:0;min-height:0;height:100%}
 .caption-editor-layout .caption-height-divider{height:10px;min-height:10px;background:transparent;border:0}
 .caption-editor-layout .caption-height-divider:after{top:4px}
 .caption-editor-layout .caption-timeline-clock{display:inline-flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums;font-size:11px;color:var(--fs-muted);white-space:nowrap}

@@ -8,12 +8,9 @@
 .fs-workbench .mark {width:32px;height:32px;border-radius:7px;transform:none;background:var(--fs-accent)}
 .fs-workbench .mark span {background:var(--fs-on-accent)}
 .fs-workbench .brand-lockup strong {font-size:16px;font-weight:700}
-.fs-workbench .brand-lockup small {font-size:10px;letter-spacing:0;font-weight:400;color:var(--fs-muted)}
-.fs-workbench .sidebar-label {font-size:11px;letter-spacing:0;color:var(--fs-muted);padding-inline:9px;margin-bottom:7px}
 .fs-workbench .sidebar-nav {gap:3px}
 .fs-workbench .nav-item {position:relative;min-height:38px;padding:9px 10px;gap:9px;font-size:13px;font-weight:550;border-radius:6px}
 .fs-workbench .nav-item.active {color:var(--fs-accent);font-weight:650}
-.fs-workbench .nav-item.active:before {content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;background:var(--fs-accent);border-radius:1px}
 .fs-workbench .fs-library-row button {min-height:32px}
 .fs-workbench .local-notice span,.fs-workbench .sidebar-version,.fs-workbench .footer {color:var(--fs-muted)}
 .fs-workbench .topbar {height:52px;padding:0 24px;background:var(--fs-surface);gap:10px}
@@ -31,7 +28,6 @@
 .fs-workbench .drop-zone {min-height:156px;padding:18px;border:1px dashed var(--fs-muted);background:var(--fs-surface);text-align:center}
 .fs-workbench .drop-zone:hover,.fs-workbench .drop-zone.dragging,.fs-workbench .ct-empty:hover {border-color:var(--fs-accent);background:var(--fs-selected)}
 .fs-workbench .drop-zone:focus-visible,.fs-workbench .ct-empty:focus-visible {outline:2px solid var(--fs-focus);outline-offset:2px}
-.fs-workbench .drop-icon {width:34px;height:34px;margin-bottom:8px;background:transparent;border:0;color:var(--fs-muted)}
 .fs-workbench .drop-zone strong {font-size:14px}
 .fs-workbench .drop-zone p {font-size:12px;color:var(--fs-muted);margin-top:5px}
 .fs-workbench .drop-action {color:var(--fs-on-accent);background:var(--fs-accent);border-radius:var(--fs-radius);font-size:12px;padding:7px 12px;margin-top:12px}

@@ -6,6 +6,7 @@ import './assets/unified-workbench.css'
 import './assets/fluent-theme.css'
 import './assets/fluent-controls.css'
 import './assets/fluent-player.css'
+import './assets/studio.css'
 import './fluent-register'
 
 async function bootstrap(){

@@ -36,6 +36,29 @@ try{
   }
  }
  await page.getByRole('button',{name:'视频分割',exact:true}).click();
+ const preset=label=>page.getByRole('button',{name:label,exact:true});
+ const checkPreset=async(label,input,value)=>{
+  await preset(label).click();
+  const field=page.locator('input[aria-label="'+input+'"]');
+  await field.waitFor();
+  if(Number(await field.inputValue())!==value||await preset(label).getAttribute('aria-pressed')!=='true')throw Error('preset mismatch '+label);
+ };
+ await checkPreset('每段 10 分钟','每段时长（分钟）',10);
+ await checkPreset('每份 2 GB','每份目标大小',2);
+ await preset('每份目标大小 增加').click();
+ if(await preset('每份 2 GB').getAttribute('aria-pressed')!=='false')throw Error('stale preset');
+ await checkPreset('每份 4 GB','每份目标大小',4);
+ await preset('定时抽帧').click();
+ for(const n of [1,10,30])await checkPreset('每 '+n+' 秒','抽帧间隔秒数',n);
+ await preset('视频分割').click();
+ for(const width of [320,390,768]){
+  await page.setViewportSize({width,height:844});
+  const nav=page.getByRole('navigation',{name:'工具导航'});
+  const positions=await nav.getByRole('button').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
+  if(positions.length!==4||Math.max(...positions)-Math.min(...positions)>1)throw Error('mobile navigation wrapped');
+  if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error('mobile import overflow '+width);
+ }
+ await page.setViewportSize({width:1440,height:900});
  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.getByRole('button',{name:'添加媒体资源'}).click()]);
  const bytes=Buffer.from((await readFile(new URL('../tests/fixtures/black-h264-aac.mp4.b64',import.meta.url),'utf8')).trim(),'base64');
  await chooser.setFiles([{name:'unified-source.mp4',mimeType:'video/mp4',buffer:bytes}]);

@@ -2,6 +2,8 @@
 import {playerShortcut} from './player/shortcuts'
 import {loadMediaPlayer} from './player/load'
 import {restorePlayback,savePlayback} from './player/preferences'
+import WorkspaceNav from './components/WorkspaceNav.vue'
+import ImportSurface from './components/ImportSurface.vue'
 import WorkspaceHeader from './components/WorkspaceHeader.vue'
 import SidebarStatus from './components/SidebarStatus.vue'
 import JobStatus from './components/JobStatus.vue'
@@ -12,7 +14,7 @@ import {
   ArrowDownToLine, ArrowRight, BadgeCheck, Check, CircleHelp, Clock3,
   Subtitles, PackageOpen, Folder, FolderOpen, Image as ImageIcon, Info, Layers2,
   PauseCircle, Play, RotateCcw, Scissors, ShieldCheck, SlidersHorizontal,
-  Upload, X, AlertTriangle, Film, PanelRight,
+  X, AlertTriangle, Film, PanelRight,
 } from 'lucide-vue-next'
 import { humanBytes, humanTime, plannedFrameCount, friendlyError, baseName, sizeToBytes, minSplitSize, isValidSplitSize } from './lib/format'
 import type { VideoInfo } from './lib/media'
@@ -357,6 +359,15 @@ function changeVideoTool(next: 'split' | 'container') {
   if (next === 'container') containerVisited.value = true
   videoTool.value = next
 }
+function navigateWorkspace(next: Mode | 'jobs') {
+  if (next === 'jobs') {
+    jobsVisited.value = showJobs.value = true
+  } else if (status.value !== 'running' && !containerBusy.value) {
+    showJobs.value = false
+    changeMode(next)
+  }
+}
+
 function changeMode(next: Mode) {
   if (status.value === 'running' || containerBusy.value || next === mode.value) return
   if (next === 'captions') captionVisited.value = true
@@ -617,21 +628,8 @@ onBeforeUnmount(() => {
 <template>
   <SplitterGroup id="frameslice-workbench" direction="horizontal" auto-save-id="frameslice-workbench-v2" :keyboard-resize-by="1" class="app-shell fs-workbench fs-reka-workbench" :class="{ 'caption-active': mode === 'captions'&&!showJobs, 'jobs-active':showJobs, 'inspector-hidden':!inspectorOpen }" :style="{'--fs-left-width':leftWidth+'px','--fs-right-width':rightWidth+'px'}">
     <SplitterPanel id="frameslice-resources" :order="1" size-unit="px" :default-size="leftWidth" :min-size="190" :max-size="320" as="aside" class="sidebar">
-      <div class="identity">
-        <div class="mark"><span></span><span></span><span></span></div>
-        <div class="brand-lockup"><strong>FrameSlice</strong><small>本地媒体工具</small></div>
-      </div>
-      <div class="sidebar-label">工作空间</div>
-      <nav class="sidebar-nav" aria-label="工具导航">
-        <button type="button" class="nav-item" :class="{ active: !showJobs&&mode === 'split' }" :aria-current="!showJobs&&mode === 'split' ? 'page' : undefined" :disabled="status === 'running' || containerBusy" @click="showJobs=false;changeMode('split')">
-          <Scissors :size="18" stroke-width="1.9"/> <span>视频分割</span> 
-        </button>
-        <button type="button" class="nav-item" :class="{ active: !showJobs&&mode === 'frames' }" :aria-current="!showJobs&&mode === 'frames' ? 'page' : undefined" :disabled="status === 'running' || containerBusy" @click="showJobs=false;changeMode('frames')">
-          <ImageIcon :size="18" stroke-width="1.9"/> <span>定时抽帧</span> 
-        </button>
-        <button type="button" class="nav-item" :class="{ active: !showJobs&&mode === 'captions' }" :aria-current="!showJobs&&mode === 'captions' ? 'page' : undefined" :disabled="status === 'running' || containerBusy" @click="showJobs=false;changeMode('captions')"><Subtitles :size="18" stroke-width="1.9"/><span>字幕工作台</span></button>
-        <button type="button" class="nav-item" :class="{active:showJobs}" :aria-current="showJobs ? 'page' : undefined" @click="showJobs=true;jobsVisited=true"><Layers2 :size="18"/><span>任务中心</span></button>
-      </nav>
+      <WorkspaceNav :current="showJobs?'jobs':mode" :busy="status==='running'||containerBusy" :active-jobs="activeJobs"
+        @navigate="navigateWorkspace"/>
       <div class="fs-sidebar-collections">
       <MediaResourceLibrary :assets="mediaLibrary" :current="file" :disabled="status==='running'||containerBusy" @import="importMedia" @select="loadFile" @remove="removeMedia"/>
       <CollapsibleRoot class="fs-job-history">
@@ -668,13 +666,11 @@ onBeforeUnmount(() => {
         <ContainerWorkspace v-if="containerVisited" v-show="mode === 'split' && videoTool === 'container'" :initial-file="file" :handoff="subtitleHandoff" @busy="containerBusy = $event"/>
         <div v-show="mode !== 'split' || videoTool === 'split'">
         <input ref="fileInput" type="file" accept="video/*,.mp4,.m4v,.mov,.mkv,.webm" class="visually-hidden" @change="onInputChange" />
-        <section v-if="!file" class="drop-zone" :class="{ dragging }" tabindex="0" role="button" aria-label="选择视频文件" @click="selectFile" @keydown.enter="selectFile" @keydown.space.prevent="selectFile" @dragover="onDragOver" @dragleave="onDragLeave" @drop.prevent="onDrop">
-          <div class="drop-icon"><Upload :size="25" :stroke-width="1.6"/></div>
-          <strong>拖放视频文件</strong>
-          <p>MP4、MOV、MKV、WebM 等本地媒体</p>
-          <span class="drop-action">选择文件 <ArrowRight :size="14"/></span>
-          <span class="fs-drop-hint">{{mode==='split'?'导入后可预览关键帧与分割计划':'导入后可选择时间范围、抽帧策略和输出格式'}}</span>
-        </section>
+        <ImportSurface v-if="!file" :frames="mode==='frames'" :dragging="dragging"
+          :disabled="status==='running'||containerBusy||!!resumeSession"
+          v-model:strategy="splitStrategy" v-model:size="size" v-model:unit="sizeUnit"
+          v-model:minutes="splitMinutes" v-model:interval="interval" v-model:frame-strategy="frameStrategy"
+          @select="selectFile" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop"/>
         <section v-else class="file-card">
           <div class="file-preview">
             <Film :size="23" class="file-preview-icon"/>

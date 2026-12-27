@@ -38,5 +38,7 @@ try{
    await page.getByRole('button',{name:'字幕工作台',exact:true}).click();const caption=page.locator('.caption-react-host');await caption.getByRole('button',{name:'工程操作'}).click();await caption.getByRole('menuitem',{name:'打开工程',exact:true}).waitFor();await evidence('caption-project-menu');await page.keyboard.press('Escape');await caption.getByRole('menu').waitFor({state:'hidden'});await caption.getByRole('tab',{name:'转录',exact:true}).click();const model=caption.getByRole('combobox',{name:'识别模型'});await model.scrollIntoViewIfNeeded();await evidence('caption-transcribe');await model.click();await page.getByRole('option',{name:'Base · 均衡 (~80 MB)',exact:true}).waitFor();await evidence('menu-caption');await page.keyboard.press('Escape');await page.getByRole('listbox').waitFor({state:'hidden'});if(await model.getAttribute('aria-expanded')!=='false')throw Error('Caption popup did not close')
   }finally{await ctx.close()}
  }
- await writeFile(join(dir,'candidate.json'),JSON.stringify({schema:1,chrome:browser.version(),commit:process.env.GITHUB_SHA??null,images:results},null,2))
+ const manifest={schema:1,chrome:browser.version(),commit:process.env.GITHUB_SHA??null,images:results}
+ await writeFile(join(dir,'candidate.json'),JSON.stringify(manifest,null,2))
+ if(process.env.CI) console.log('Visual candidate manifest',JSON.stringify(manifest))
 }finally{await browser.close()}
