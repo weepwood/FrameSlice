@@ -27,6 +27,7 @@ async function run(message: WorkerStart, controller: AbortController): Promise<v
       const results = await splitVideo({
         file,
         folder,
+        naming: message.naming,
         maxBytes: message.maxBytes,
         planOnly: message.planOnly,
         manualCuts:message.manualCuts,
@@ -47,6 +48,7 @@ async function run(message: WorkerStart, controller: AbortController): Promise<v
       count = await extractFrames({
         file,
         folder,
+        naming: message.naming,
         duration: message.duration,
         resume,
         interval: message.interval,

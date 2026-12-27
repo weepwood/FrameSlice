@@ -7,7 +7,8 @@ import {
   Output,
   StreamTarget,
 } from 'mediabunny'
-import { baseName, checkCanceled } from './format'
+import { makeNamer, splitPattern, uniqueNames, inspectDirectory, requireVacant } from './output-names'
+import { checkCanceled } from './format'
 import { planGroups, planGroupsByDuration,planManualGroups,selectGopRange } from './planning.mjs'
 import { emptyCoverage, addCoverage, sumCoverage, assertCoverage, assertGopOrder, isLeadingAacPreroll, safeGopGroups } from './coverage.mjs'
 import type { ResumeJournal } from '../core/resume'
@@ -47,6 +48,7 @@ export interface SplitResult {
 }
 
 export interface SplitOptions {
+  naming?: string
   file: File
   maxBytes: number
   maxSeconds?: number
@@ -186,6 +188,17 @@ export async function splitVideo(options: SplitOptions): Promise<SplitResult[]> 
     options.onPlan?.(segments.map((s,i)=>({start:s.start.time,end:s.end?.time??duration,estimatedBytes:s.estimatedBytes,videoPackets:s.video.packets,audioPackets:s.audio.packets,...(i===0&&(!range||range.groups[0]===groups[0])&&excludedPreroll.packets?{excludedPreroll}: {})})))
     if (options.planOnly) return []
     if (!folder) throw Error('必须选择输出目录。')
+    const nameFor = makeNamer(file.name, options.naming ?? splitPattern, 'mp4')
+    const names = uniqueNames(segments.map((seg,i)=>nameFor(seg.start.time,i)))
+    await inspectDirectory(folder,names,!!options.resume,signal)
+    const verified = new Map<string,Awaited<ReturnType<ResumeJournal["previous"]>>>()
+    if (options.resume) {
+      for (const name of names) {
+        checkCanceled(signal)
+        const previous = await options.resume.previous(name)
+        if (previous) verified.set(name,previous)
+      }
+    }
     report(0.12, `已找到 ${segments.length} 个片段；开始无损封装…`, true)
 
     for (let i = 0; i < segments.length; i++) {
@@ -193,13 +206,14 @@ export async function splitVideo(options: SplitOptions): Promise<SplitResult[]> 
       const seg = segments[i]
       const startTime = seg.start.time
       const endTime = seg.end?.time ?? duration
-      const filename = `${baseName(file.name)}_part_${String(i + 1).padStart(3, '0')}.mp4`
-      const previous=await options.resume?.previous(filename)
+      const filename = names[i]
+      const previous = verified.get(filename)
       if(previous){
         const part=previous.part
         if(!part||part.start!==startTime||part.end!==endTime||part.verification.level!==verificationLevel||!part.verification.passed||part.verification.videoPackets!==seg.video.packets||part.verification.audioPackets!==(audio?seg.audio.packets:null))throw Error('历史片段与当前规划不一致：'+filename)
         results.push(part);onSegment(part);report(.12+.88*(i+1)/segments.length,'已验证并跳过历史片段 '+filename,true);continue
       }
+      await requireVacant(folder,filename,signal)
       options.onFileStart?.(filename)
       const fileHandle = await folder.getFileHandle(filename, { create: true })
       let writable: FileSystemWritableFileStream

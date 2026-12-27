@@ -5,6 +5,7 @@ import type { VideoInfo } from '../lib/media'
 import type { KeyframeStatistics } from '../lib/keyframe-stats.mjs'
 
 interface WorkerBase {
+  naming?: string
   kind: 'start'
   id: number
   file: File

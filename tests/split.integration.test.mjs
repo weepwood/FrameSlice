@@ -11,7 +11,9 @@ function createMemoryDirectory() {
   const saved = new Map()
   return {
     saved,
-    async getFileHandle(name) {
+    async *values(){for(const name of saved.keys())yield {kind:'file',name}},
+    async getFileHandle(name,options) {
+      if(!options?.create && !saved.has(name))throw new DOMException(name,'NotFoundError')
       if (!saved.has(name)) saved.set(name, { data: new Uint8Array(0), closed: false })
       const entry = saved.get(name)
       return {
@@ -181,8 +183,18 @@ test('MP4 splitting uses a full start packet and produces a playable container',
  const committed=[]
  await assert.rejects(splitVideo({...base,folder,signal:controller.signal,onSegment(part){committed.push(part.filename);controller.abort()}}),{name:'AbortError'})
  assert.equal(committed.length,1);assert.deepEqual([...folder.saved.keys()],committed);assert.ok(folder.saved.get(committed[0]).closed)
+ // Simulate another writer creating the second file after the directory scan.
+ const late=createMemoryDirectory(),started=[]
+ const foreign={data:new Uint8Array([9,8,7]),closed:true}
+ await assert.rejects(splitVideo({...base,folder:late,signal:new AbortController().signal,
+   naming:'clip_{001}',onFileStart:name=>started.push(name),
+   onSegment(){late.saved.set('clip_002.mp4',foreign)}
+ }),/输出已存在/)
+ assert.deepEqual(started,['clip_001.mp4'])
+ assert.equal(late.saved.get('clip_002.mp4'),foreign)
+ assert.ok(late.saved.get('clip_001.mp4').closed)
  const quota=createMemoryDirectory(),get=quota.getFileHandle.bind(quota);let opened=0
- quota.getFileHandle=async name=>{const handle=await get(name);if(++opened===2)handle.createWritable=async()=>{throw new DOMException('simulated disk quota','QuotaExceededError')};return handle}
+ quota.getFileHandle=async (name,options)=>{const handle=await get(name,options);if(++opened===2)handle.createWritable=async()=>{throw new DOMException('simulated disk quota','QuotaExceededError')};return handle}
  const complete=[]
  await assert.rejects(splitVideo({...base,folder:quota,signal:new AbortController().signal,onSegment(part){complete.push(part.filename)}}),{name:'QuotaExceededError'})
  assert.equal(complete.length,1);assert.deepEqual([...quota.saved.keys()],complete)

@@ -4,6 +4,7 @@ import {loadMediaPlayer} from './player/load'
 import {restorePlayback,savePlayback} from './player/preferences'
 import HistoryClear from './components/HistoryClear.vue'
 import WorkbenchChoice from './components/WorkbenchChoice.vue'
+import { inspectDirectory, requireVacant, makeNamer, splitPattern, framePattern, frameExtension, uniqueNames, sampleNames } from './lib/output-names'
 import OutputPresets from './components/OutputPresets.vue'
 import type {OutputSettings} from './lib/output-presets'
 import WorkspaceNav from './components/WorkspaceNav.vue'
@@ -240,7 +241,40 @@ const outputLimit=computed(()=>{
 })
 const canPreviewFrames = computed(() => mode.value==='frames' && !!info.value && fileReadable.value &&
   !outputFolder.value && !resumeSession.value && !resumeEnabled.value && estimatedFrames.value>0 && estimatedFrames.value<=30)
-const canRun = computed(() => Boolean(!choosingFolder.value && file.value && info.value && !loading.value && !analyzing.value && !planning.value && status.value !== 'running' && !outputLimit.value))
+const splitNaming=ref(splitPattern)
+const frameNaming=ref(framePattern)
+const naming=computed({
+  get:()=>mode.value==='split'?splitNaming.value:frameNaming.value,
+  set:(value:string)=>{if(mode.value==='split')splitNaming.value=value;else frameNaming.value=value},
+})
+const defaultNaming=computed(()=>mode.value==='split'?splitPattern:framePattern)
+const namePreview=computed(()=>{
+  if(!file.value || !info.value) return {names:[],note:'',error:''}
+  try {
+    const split=mode.value==='split'
+    const render=makeNamer(file.value.name,naming.value,split?'mp4':frameExtension(imageFormat.value))
+    let note=''
+    let names:string[]
+    if(split && !visiblePlan.value.length){
+      note='首段示例。预览分割计划后可查看实际片段名。'
+      names=[render(0,0)]
+      if(estimatedParts.value>1 && !/\{(time|0{0,7}1)\}/.test(naming.value))
+        throw Error('预计有多个片段，请加入 {001} 或 {time}。')
+    }else if(split){
+      names=visiblePlan.value.map((p,i)=>render(p.start,i))
+    }else{
+      if(frameStrategy.value==='keyframes'){
+        note='关键帧示例，实际时间和数量由视频索引决定。'
+        names=[render(frameStart.value,0)]
+      }else{
+        names=Array.from({length:estimatedFrames.value},(_,i)=>render(frameStart.value+i*interval.value,i))
+        if(frameStrategy.value!=='interval'||deduplicate.value)note='按候选时间预览，实际时间或数量可能变化，序号保留原位置。'
+      }
+    }
+    return {names:sampleNames(uniqueNames(names)),note,error:''}
+  }catch(e){return {names:[],note:'',error:friendlyError(e)}}
+})
+const canRun = computed(() => Boolean(!namePreview.value.error && !choosingFolder.value && file.value && info.value && !loading.value && !analyzing.value && !planning.value && status.value !== 'running' && !outputLimit.value))
 const progressPercent = computed(() => Math.round(progress.value * 100))
 
 let parseRevision = 0
@@ -480,6 +514,7 @@ async function relinkRetry(event:Event){
     changeMode(params.mode);if(params.mode==='split')changeVideoTool('split')
     await loadFile(selected)
     if(file.value!==selected||!info.value)throw Error('源媒体读取失败')
+    naming.value=params.naming??defaultNaming.value
     if(params.mode==='split'){
       splitStrategy.value=params.maxSeconds===undefined?'size':'duration';sizeUnit.value='GB';size.value=params.maxBytes/1e9;splitMinutes.value=(params.maxSeconds??600)/60;verificationLevel.value=params.verificationLevel;manualCuts.value=params.manualCuts??[]
     }else{interval.value=params.interval;frameStart.value=params.startTime;frameEnd.value=params.endTime;imageFormat.value=params.format;imageWidth.value=params.width;jpegQuality.value=params.quality;frameStrategy.value=params.strategy??'interval';deduplicate.value=!!params.deduplicate;candidateCount.value=params.candidates??3;minSharpness.value=params.minSharpness??0;sceneThreshold.value=params.sceneThreshold??.24}
@@ -570,6 +605,11 @@ async function start(previewOnly = false) {
           strategy:frameStrategy.value,deduplicate:deduplicate.value,...(frameStrategy.value==='sharpest'?{candidates:candidateCount.value,minSharpness:minSharpness.value}:frameStrategy.value==='scene'?{sceneThreshold:sceneThreshold.value}:{}),
         }
     const retryParameters:RetryParameters=payload.mode==='split'?{mode:'split',maxBytes:payload.maxBytes,maxSeconds:payload.maxSeconds,manualCuts:payload.manualCuts,verificationLevel:payload.verificationLevel}:{mode:'frames',interval:payload.interval,startTime:payload.startTime,endTime:payload.endTime,format:payload.format,width:payload.width,quality:payload.quality,strategy:payload.strategy,deduplicate:payload.deduplicate,candidates:payload.candidates,minSharpness:payload.minSharpness,sceneThreshold:payload.sceneThreshold}
+    // Omit defaults so earlier journal configuration fingerprints remain valid.
+    if(naming.value!==defaultNaming.value){
+      payload.naming=naming.value
+      retryParameters.naming=naming.value
+    }
     const resumeId=resumeSession.value?.id
     if(resumeId)payload.resumeId=resumeId
     const fingerprint=await sampleFingerprint(currentFile)
@@ -609,8 +649,11 @@ async function start(previewOnly = false) {
     exportReportJson.value = JSON.stringify(report, null, 2)
     if (jobFolder) {
       try {
+        const reportSignal=new AbortController().signal
+        await inspectDirectory(jobFolder,['frameslice-report.json'],false,reportSignal)
+        await requireVacant(jobFolder,'frameslice-report.json',reportSignal)
         await saveBlob(jobFolder, 'frameslice-report.json',
-          new Blob([exportReportJson.value], { type: 'application/json' }), new AbortController().signal)
+          new Blob([exportReportJson.value], { type: 'application/json' }), reportSignal)
         reportNotice.value = '处理报告已保存到输出目录'
       } catch (error) {
         reportNotice.value = '自动保存报告失败，可以点击下方按钮下载：' + friendlyError(error)
@@ -844,6 +887,20 @@ onBeforeUnmount(() => {
           <p v-if="visiblePlan[0]?.excludedPreroll" class="fs-analysis-warning">首段不复制 {{visiblePlan[0].excludedPreroll.packets}} 个 AAC 前置包（完全位于视频开始之前），将写入报告。</p>
           <p v-if="visiblePlan.length>50">仅显示前 50 段。</p>
         </section>
+        <details v-if="file && info" class="fs-analysis fs-names">
+          <summary>导出文件名 <span>{{ namePreview.error || namePreview.names[0] }}</span></summary>
+          <div class="fs-name-editor">
+            <input v-model="naming" aria-label="文件名模板" maxlength="128" spellcheck="false" :disabled="!!resumeSession || choosingFolder || status==='running'"/>
+            <button type="button" class="secondary-button" :disabled="!!resumeSession || choosingFolder || status==='running' || naming===defaultNaming" @click="naming=defaultNaming">恢复默认</button>
+          </div>
+          <p>{name} 源文件名 · {001} 补零序号 · {time} 起始时间。扩展名自动添加。</p>
+          <p v-if="namePreview.error" role="alert" class="fs-analysis-warning">{{namePreview.error}}</p>
+          <template v-else>
+            <p v-if="namePreview.note">{{ namePreview.note }}</p>
+            <div v-for="name in namePreview.names" :key="name" class="fs-name-sample">{{ name }}</div>
+            <p>{{resumeSession?'续作将核验原目录和历史文件指纹。':'保存到目录时新建任务子目录，写入前检查重名。'}}</p>
+          </template>
+        </details>
         <section v-if="file && info" class="fs-analysis"><WorkbenchCheckbox v-model="resumeEnabled" :disabled="status==='running'||!!resumeSession||!outputAvailable||(mode==='frames'&&(frameStrategy!=='interval'||deduplicate))">启用断点续作（额外读取完整源文件与输出文件，需要本地目录）</WorkbenchCheckbox><p v-if="resumeSession">已关联续作目录：{{resumeSession.folder.name}} <button type="button" class="secondary-button" :disabled="status==='running'" @click="resumeSession=null;resumeEnabled=false">新建任务</button></p></section>
         <div v-if="file&&info&&!outputAvailable" class="fs-capability-notice" role="status"><Info :size="16"/><span>{{outputLimit||'当前浏览器不支持本地目录选择；仅提供最多 30 张图片的单独下载，不支持断点续作。实际解码取决于浏览器与编码。'}}</span></div>
         <section class="execution" v-if="file && info">
