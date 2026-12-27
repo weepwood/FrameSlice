@@ -1,5 +1,11 @@
 # FrameSlice 开发交接
 
+## v1.3.0 发布候选 · PR #28
+
+- 整合工具箱三轮改造、输出预设、文件名与导出检查。原工作台入口为 `?workbench`。
+- 首轮候选 27b32c5 的真实编码、Whisper 和字幕烧录通过。浏览器任务仅旧视觉基线失败，120 秒资源循环通过。已人工审核并批准工作流 52074472527 的 16 张候选，旧清单归档到 history/ui-pr26-c38ef66.json。
+- 发布以最新 PR 检查、主分支部署、线上版本标识和正式 Release 校验为准。保留 2% 视觉门槛，真实大文件测试范围及未验收项见下文。
+
 ## V3 工具箱第三轮 · feat/toolbox-media-qa
 
 基于 b3d474f。Windows 本地生产构建，无头浏览器测试。新增 scripts/browser-edit-real.mjs，需本机 ffmpeg、ffprobe 和 APP_URL 指向生产预览。EDIT_BROWSER=firefox 使用 Firefox，Chromium 通过 CHROME_PATH 指定可执行文件。
