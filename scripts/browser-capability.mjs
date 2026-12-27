@@ -38,6 +38,11 @@ try{
  await page.locator('.file-codec').waitFor();
  await interval.fill('1');await interval.press('Tab');
  if(Number(await interval.getAttribute('aria-valuenow'))!==1)throw Error('interval edit not committed');
+ if(await frameAction.isDisabled()){
+   const reason=await page.locator('#export-check').innerText()
+   if(name==='chromium'||!/无法解码|OffscreenCanvas/.test(reason))throw Error('Unexpected preflight failure: '+reason)
+   report.frameDownload={status:'codec-unavailable',message:reason}
+ }else{
  await frameAction.click();
  await page.locator('.status-card:is(.success,.failure)').waitFor({timeout:60000});
  if(await page.locator('.status-card.success').count()){
@@ -51,6 +56,7 @@ try{
    const error=await page.locator('.status-card.failure').innerText();
    if(!/无法解码|不支持|VideoDecoder|OffscreenCanvas|解码器/i.test(error))throw Error('Unexpected frame error: '+error);
    report.frameDownload={status:'codec-unavailable',message:error};
+ }
  }
  if(name==='chromium'&&report.frameDownload!=='passed')throw Error('Chromium fallback JPEG must work');
  await page.getByRole('button',{name:'字幕工作台'}).click();

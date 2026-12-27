@@ -8,6 +8,7 @@ export interface VideoInfo {
   height: number
   videoCodec: string
   audioCodec: string | null
+  otherTracks: number
   videoTracks: number
   audioTracks: number
   hasDecodableVideo: boolean
@@ -20,8 +21,8 @@ export function openInput(file: File): Input {
 export async function inspectVideo(file: File): Promise<VideoInfo> {
   const input = openInput(file)
   try {
-    const [videoTracks, audioTracks, duration] = await Promise.all([
-      input.getVideoTracks(), input.getAudioTracks(), input.computeDuration(),
+    const [videoTracks, audioTracks, duration, tracks] = await Promise.all([
+      input.getVideoTracks(), input.getAudioTracks(), input.computeDuration(), input.getTracks(),
     ])
     const video = await input.getPrimaryVideoTrack()
     if (!video) throw new Error('文件中没有可以识别的视频轨道。')
@@ -37,6 +38,7 @@ export async function inspectVideo(file: File): Promise<VideoInfo> {
     return {
       name: file.name, size: file.size, duration,
       width, height, videoCodec: videoCodec || '未知', audioCodec,
+      otherTracks: tracks.length-videoTracks.length-audioTracks.length,
       videoTracks: videoTracks.length, audioTracks: audioTracks.length,
       hasDecodableVideo: decodable,
     }

@@ -387,3 +387,5 @@
 .fs-name-editor {display:flex;gap:8px;margin-block:12px;flex-wrap:wrap}
 .fs-name-editor input {min-width:0;flex:1 1 165px;padding:7px 9px;border:1px solid var(--fs-border);background:var(--fs-input);color:var(--fs-text);border-radius:5px}
 .fs-name-sample {font-variant-numeric:tabular-nums;line-height:1.7;white-space:pre-wrap}
+.fs-primary-target .fs-check-link {margin-inline-end:6px;white-space:nowrap}
+.fs-workbench .execution:has(#export-check) {align-items:stretch;flex-direction:column}
