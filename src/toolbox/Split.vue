@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { media, video, run, folder, reset } from './session'
+import { computed, ref, watch, shallowRef } from 'vue'
+import { chooseFolder } from '../lib/storage'
+import { readAccess } from '../lib/export-check'
+import { friendlyError } from '../lib/format'
+import { media, video, run, folder, reset, error } from './session'
 import { runWorkerJob } from '../lib/worker-client'
 import type { SplitPlanEntry, SplitResult } from '../lib/split'
 import { makeNamer, splitPattern, uniqueNames } from '../lib/output-names'
@@ -31,8 +34,19 @@ watch([media, mode, size, unit, seconds, naming], () => {
   allow.value = false
   reset()
 })
+const destination = shallowRef<FileSystemDirectoryHandle>()
+async function pickFolder() {
+  try {
+    const next = await chooseFolder()
+    if ((await readAccess(next)) === 'denied') throw Error('没有写入权限，请选择其他目录。')
+    destination.value = next
+    reset()
+  } catch (e) {
+    if (!(e instanceof Error && e.name === 'AbortError')) error.value = friendlyError(e)
+  }
+}
+watch(media, () => (destination.value = undefined))
 function start(preview: boolean) {
-  saved.value = []
   if (preview) {
     plan.value = []
     allow.value = false
@@ -40,7 +54,12 @@ function start(preview: boolean) {
   return run(preview ? 'analyze' : 'split', async (file, signal, ctx) => {
     let pending: SplitPlanEntry[] = []
     const name = makeNamer(file.name, naming.value, 'mp4')
-    const target = preview ? null : await folder(signal, 'split')
+    if (!preview && destination.value && (await readAccess(destination.value)) === 'denied') {
+      destination.value = undefined
+      throw Error('目录写入权限已失效，请重新选择。')
+    }
+    const target = preview ? null : await folder(signal, 'split', destination.value)
+    saved.value = []
     const result = await runWorkerJob(
       {
         mode: 'split',
@@ -78,12 +97,10 @@ function start(preview: boolean) {
   <div class="cols">
     <div class="panel">
       <h3>分割设置</h3>
-      <label
-        >分割方式<select v-model="mode">
-          <option value="size">按文件大小</option>
-          <option value="time">按目标时长</option>
-        </select></label
-      >
+      <div class="segmented">
+        <button :aria-pressed="mode === 'size'" @click="mode = 'size'">按文件大小</button
+        ><button :aria-pressed="mode === 'time'" @click="mode = 'time'">按目标时长</button>
+      </div>
       <label v-if="mode === 'size'"
         >每份上限
         <div class="row">
@@ -108,18 +125,26 @@ function start(preview: boolean) {
           {{ n }} {{ mode === 'size' ? unit : '秒' }}
         </button>
       </div>
-      <label
-        >文件名模板<input v-model="naming" maxlength="128" /><small v-pre
-          >{name} 原名　{001} 序号　{time} 起点</small
-        ></label
-      >
-      <label class="check"><input type="checkbox" v-model="deep" />逐包深度校验</label>
+      <details>
+        <summary>高级设置 · 命名与校验</summary>
+        <label
+          >文件名模板<input v-model="naming" maxlength="128" /><small v-pre
+            >{name} 原名　{001} 序号　{time} 起点</small
+          ></label
+        >
+        <label class="check"><input type="checkbox" v-model="deep" />逐包深度校验</label>
+      </details>
+      <div class="stat">
+        保存位置<strong>{{ destination?.name || '导出时选择' }}</strong
+        ><button @click="pickFolder">{{ destination ? '更换目录' : '选择目录' }}</button>
+      </div>
       <p>MP4 / MOV / M4V · 单视频、至多一条音轨。切点对齐安全关键帧，实际时长可能有偏差。</p>
       <p v-if="!valid" class="warning">大小至少 32 MiB，时长须大于零。</p>
-      <button :disabled="!video || !valid" @click="start(true)">预览分割计划</button>
+      <button class="wide" :disabled="!video || !valid" @click="start(true)">预览分割计划</button>
     </div>
     <div class="panel">
-      <h3>导出预览 · {{ plan.length }} 份</h3>
+      <h3>分割预览 · {{ plan.length }} 份</h3>
+      <p v-if="plan.length === 1" class="note">当前设置只生成一份文件。如需分成多份，请减小目标值。</p>
       <p v-if="!plan.length">预览后可核对文件名、时间范围和预计大小。每次保存都会新建独立目录。</p>
       <template v-if="plan.length">
         <div class="row">
@@ -141,12 +166,15 @@ function start(preview: boolean) {
           >
         </div>
       </div>
+      <p class="note" v-if="plan.length">
+        文件名检查通过 · {{ deep ? '深度校验' : '快速校验' }} · 保存至新目录
+      </p>
       <label v-if="preroll" class="check warning"
         ><input type="checkbox" v-model="allow" />同意排除起点前的 {{ preroll }} 个 AAC 预滚包</label
       >
       <div class="row actions">
         <button class="primary wide" :disabled="!plan.length || (!!preroll && !allow)" @click="start(false)">
-          选择目录并分割
+          {{ destination ? '开始分割' : '选择目录并分割' }}
         </button>
       </div>
     </div>

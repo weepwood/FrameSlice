@@ -14,7 +14,14 @@ const start = ref(0),
 const dedup = ref(mode === 'smart'),
   format = ref<FrameFormat>('image/jpeg'),
   width = ref<FrameWidth>(mode === 'sheet' ? 1280 : 0)
-const layout = ref('3×3'),
+const sheetWidth = ref<1280 | 1920 | 2560>(1920)
+const lightbox = ref<HTMLDialogElement>(),
+  enlarged = ref('')
+function zoom(url: string) {
+  enlarged.value = url
+  lightbox.value?.showModal()
+}
+const layout = ref('4×3'),
   stamp = ref(true),
   columns = computed(() => Number(layout.value[0]) as 2 | 3 | 4)
 const interval = computed(() =>
@@ -35,7 +42,7 @@ watch(
   video,
   (v) => {
     start.value = 0
-    end.value = v?.duration ?? 0
+    end.value = v ? Math.floor(v.duration * 1000) / 1000 : 0
     step.value = mode === 'smart' ? Math.max(1, Math.ceil(end.value / 12)) : 1
   },
   { immediate: true },
@@ -47,15 +54,15 @@ function clear() {
   sheet.value = ''
   blob.value = undefined
 }
-watch([media, start, end, step, strategy, dedup, width, format, layout, stamp], () => {
+watch([media, start, end, step, strategy, dedup, width, format, layout, stamp, sheetWidth], () => {
   clear()
   reset()
 })
 onUnmounted(clear)
 function generate(save: boolean) {
-  clear()
   run('frames', async (file, signal, ctx) => {
     const target = save ? await folder(signal, mode) : null
+    clear()
     let missed = 0,
       filtered = 0
     const result = await runWorkerJob(
@@ -63,6 +70,7 @@ function generate(save: boolean) {
         file,
         folder: target,
         mode: 'frames',
+        samplePreview: !save,
         duration: video.value!.duration,
         interval: interval.value,
         startTime: start.value,
@@ -94,8 +102,16 @@ function generate(save: boolean) {
     )
     if (!result.count) throw Error('没有可用画面，请调整时间区间或关闭去重。')
     if (mode === 'sheet') {
-      blob.value = await createStoryboard(shots.value, file.name, columns.value, stamp.value)
-      sheet.value = URL.createObjectURL(blob.value)
+      const sheetBlob = await createStoryboard(
+        shots.value,
+        file.name,
+        columns.value,
+        stamp.value,
+        sheetWidth.value,
+      )
+      signal.throwIfAborted()
+      blob.value = sheetBlob
+      sheet.value = URL.createObjectURL(sheetBlob)
     }
     if (missed) ctx.partial('部分画面无法解码')
     return (
@@ -108,6 +124,10 @@ function generate(save: boolean) {
       ' 张'
     )
   })
+}
+function toggleAll() {
+  const select = chosen.value.length !== shots.value.length
+  for (const s of shots.value) s.selected = select
 }
 function saveChosen() {
   run('frames', async (_, signal, ctx) => {
@@ -127,8 +147,8 @@ function saveChosen() {
     <div class="panel">
       <h3>{{ mode === 'sheet' ? '拼图布局' : mode === 'smart' ? '画面筛选' : '采样设置' }}</h3>
       <div class="row">
-        <label>起点（秒）<input type="number" min="0" step=".1" v-model.number="start" /></label>
-        <label>终点（秒）<input type="number" min="0" step=".1" v-model.number="end" /></label>
+        <label>起点（秒）<input type="number" min="0" step=".001" v-model.number="start" /></label>
+        <label>终点（秒）<input type="number" min="0" step=".001" v-model.number="end" /></label>
       </div>
       <template v-if="mode === 'sheet'">
         <label
@@ -137,6 +157,11 @@ function saveChosen() {
             <option>3×2</option>
             <option>3×3</option>
             <option>4×3</option>
+          </select></label
+        >
+        <label
+          >拼图宽度<select v-model.number="sheetWidth">
+            <option v-for="n in [1280, 1920, 2560]" :key="n" :value="n">{{ n }} px</option>
           </select></label
         >
         <label class="check"><input type="checkbox" v-model="stamp" />显示时间戳</label>
@@ -156,6 +181,11 @@ function saveChosen() {
         <label v-if="strategy !== 'keyframes'"
           >间隔（秒）<input type="number" min=".1" step=".1" v-model.number="step"
         /></label>
+        <div class="row presets" v-if="strategy !== 'keyframes'">
+          <button v-for="n in [1, 5, 10, 30]" :key="n" :aria-pressed="step === n" @click="step = n">
+            {{ n }} 秒
+          </button>
+        </div>
         <div class="row">
           <label class="grow"
             >格式<select v-model="format">
@@ -175,15 +205,11 @@ function saveChosen() {
         </div>
       </template>
       <small v-if="strategy === 'keyframes'"
-        >按视频实际关键帧采样。超过 30 张请缩小范围或直接导出，界面最多显示 12 张。</small
-      ><small v-else>预计 {{ count }} 个采样点 · 预览上限 12 张，批量上限 10,000 张</small>
+        >按视频实际关键帧采样。均匀预览最多 12 张，全部导出按实际数量处理。</small
+      ><small v-else>预计 {{ count }} 个采样点 · 均匀预览最多 12 张，批量上限 10,000 张</small>
       <p class="warning" v-if="video && !count">请检查起止时间、间隔和采样数量。</p>
       <div class="row actions">
-        <button
-          :disabled="!count || (count > 12 && strategy !== 'keyframes')"
-          :class="{ primary: mode === 'sheet' }"
-          @click="generate(false)"
-        >
+        <button :disabled="!count" :class="{ primary: mode === 'sheet' }" @click="generate(false)">
           {{ mode === 'sheet' ? '生成拼图' : '生成预览' }}
         </button>
         <button v-if="mode !== 'sheet'" :disabled="!count" class="primary" @click="generate(true)">
@@ -195,36 +221,48 @@ function saveChosen() {
       <h3>{{ mode === 'sheet' ? '分镜预览' : '画面预览 · ' + shots.length }}</h3>
       <p v-if="!shots.length">
         选择视频并设置采样范围后生成预览。{{
-          mode === 'sheet' ? '拼图可下载为 JPEG。' : '点击画面可以调整选择。'
+          mode === 'sheet' ? '拼图可下载为 JPEG。' : '点击画面选择，点击放大可检查细节。'
         }}
       </p>
       <template v-if="mode === 'sheet'"
-        ><img v-if="sheet" :src="sheet" alt="分镜图" />
-        <button v-if="blob" class="primary" @click="downloadBlob(blob, baseName(media!.name) + '_sheet.jpg')">
+        ><button class="sheet" v-if="sheet" @click="zoom(sheet)" aria-label="放大分镜图">
+          <img :src="sheet" alt="分镜图" /></button
+        ><small v-if="sheet">{{ sheetWidth }} px · JPEG · {{ shots.length }} 张</small>
+        <button
+          v-if="blob"
+          class="primary wide"
+          @click="downloadBlob(blob, baseName(media!.name) + '_sheet.jpg')"
+        >
           下载拼图
         </button></template
       >
       <template v-else-if="shots.length">
         <div class="thumbs">
-          <button
-            v-for="s in shots"
-            :key="s.name"
-            :class="{ chosen: s.selected }"
-            :aria-pressed="s.selected"
-            @click="s.selected = !s.selected"
-          >
-            <img :src="s.url" :alt="s.name" /><small
-              >{{ s.selected ? '✓ ' : '' }}{{ s.timestamp.toFixed(2) }} s</small
+          <div class="still" v-for="s in shots" :key="s.name">
+            <button
+              :class="{ chosen: s.selected }"
+              :aria-pressed="s.selected"
+              @click="s.selected = !s.selected"
             >
-          </button>
+              <img :src="s.url" :alt="s.name" /><small
+                >{{ s.selected ? '✓ ' : '' }}{{ s.timestamp.toFixed(2) }} s</small
+              ></button
+            ><button class="zoom" aria-label="放大画面" @click="zoom(s.url)">⤢</button>
+          </div>
         </div>
         <div class="row actions">
-          <button :disabled="!chosen.length" @click="saveChosen">保存选中（{{ chosen.length }}）</button>
+          <button @click="toggleAll">{{ chosen.length === shots.length ? '取消全选' : '全选' }}</button
+          ><button class="primary" :disabled="!chosen.length" @click="saveChosen">
+            保存选中（{{ chosen.length }}）
+          </button>
           <button v-if="chosen.length === 1" @click="downloadBlob(chosen[0].blob, chosen[0].name)">
             单张下载
           </button>
         </div>
       </template>
     </div>
+    <dialog ref="lightbox" @click="lightbox?.close()">
+      <img :src="enlarged || undefined" alt="画面大图" /><button>关闭</button>
+    </dialog>
   </div>
 </template>

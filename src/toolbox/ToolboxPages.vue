@@ -132,6 +132,34 @@ onUnmounted(() => {
   window.removeEventListener('keydown', key)
 })
 const textOnly = computed(() => ['proof', 'convert'].includes(page.value))
+const tracks = ref<InstanceType<typeof Tracks>>()
+const edit = ref<InstanceType<typeof Edit>>(),
+  captions = ref<InstanceType<typeof Captions>>()
+function receive(files?: FileList | null) {
+  if (!files?.length || busy.value) return
+  if (page.value === 'mux') {
+    const items = Array.from(files)
+    const sub = items.find((f) => /\.(srt|vtt)$/i.test(f.name))
+    if (sub) {
+      if (items.filter((f) => /\.(srt|vtt)$/i.test(f.name)).length > 1) {
+        error.value = '一次只能添加一份字幕。'
+        return
+      }
+      tracks.value?.attachFile(sub)
+      const videoFile = items.find((f) => f !== sub)
+      if (videoFile) return select(videoFile)
+      return
+    }
+  }
+  if (page.value === 'merge') return edit.value?.append(Array.from(files))
+  if (textOnly.value && /\.(srt|vtt)$/i.test(files[0].name)) return captions.value?.importFile(files[0])
+  if (page.value === 'proof') return open(files[0])
+  if (textOnly.value) {
+    error.value = '请拖入 SRT 或 VTT 字幕'
+    return
+  }
+  return select(files[0])
+}
 async function select(file?: File) {
   if (!file || busy.value || textOnly.value) return
   if (!current.value) {
@@ -152,12 +180,12 @@ function switchTo(e: Event) {
 }
 function pick(e: Event) {
   const el = e.target as HTMLInputElement
-  select(el.files?.[0])
+  receive(el.files)
   el.value = ''
 }
 </script>
 <template>
-  <div ref="root" class="tb" @dragover.prevent @drop.prevent="select($event.dataTransfer?.files[0])">
+  <div ref="root" class="tb" @dragover.prevent @drop.prevent="receive($event.dataTransfer?.files)">
     <div class="bar">
       <div class="wrap row">
         <a class="logo" href="#/"><b>///</b>FrameSlice</a>
@@ -260,12 +288,7 @@ function pick(e: Event) {
             </div>
           </a>
         </div>
-        <button
-          v-if="!list.length"
-          @click="clearSearch"
-        >
-          未找到工具，清空筛选
-        </button>
+        <button v-if="!list.length" @click="clearSearch">未找到工具，清空筛选</button>
       </template>
       <template v-else>
         <div class="row crumb">
@@ -285,8 +308,14 @@ function pick(e: Event) {
             <h1>{{ current[1] }}</h1>
             <small>{{ current[4] }}</small>
           </div>
+          <span class="grow"></span
+          ><span class="tag"
+            ><ShieldCheck />{{
+              ['trim', 'merge'].includes(page) ? '实验功能' : page === 'split' ? '无损分割' : '本地处理'
+            }}</span
+          >
         </div>
-        <div v-if="!textOnly" class="panel row source">
+        <div v-if="!textOnly && page !== 'merge'" class="panel row source">
           <video
             v-if="video && sourceUrl"
             :src="sourceUrl"
@@ -309,7 +338,9 @@ function pick(e: Event) {
           </button>
           <button v-if="media" aria-label="移除源文件" :disabled="busy" @click="clearMedia"><X /></button>
         </div>
-        <p v-if="!textOnly && scanError && page !== 'speech'" class="warning">{{ scanError }}</p>
+        <p v-if="!textOnly && page !== 'merge' && scanError && page !== 'speech'" class="warning">
+          {{ scanError }}
+        </p>
         <div
           v-if="busy || message || error || directory"
           class="panel feedback"
@@ -329,9 +360,13 @@ function pick(e: Event) {
           <Split v-if="page === 'split'" />
           <Pictures v-else-if="page === 'frames' || page === 'sheet' || page === 'smart'" :mode="page" />
           <Inspect v-else-if="page === 'keys' || page === 'info'" :mode="page" />
-          <Edit v-else-if="page === 'merge' || page === 'trim'" :mode="page" />
-          <Captions v-else-if="page === 'speech' || page === 'proof' || page === 'convert'" :mode="page" />
-          <Tracks v-else :mode="current[0]" />
+          <Edit ref="edit" v-else-if="page === 'merge' || page === 'trim'" :mode="page" />
+          <Captions
+            ref="captions"
+            v-else-if="page === 'speech' || page === 'proof' || page === 'convert'"
+            :mode="page"
+          />
+          <Tracks ref="tracks" v-else :mode="current[0]" />
         </fieldset>
       </template>
       <div class="foot">

@@ -28,6 +28,7 @@ export interface FrameSnapshot {
 }
 
 export interface FramesOptions {
+  samplePreview?:boolean
   naming?: string
   file: File
   duration: number
@@ -79,6 +80,11 @@ export async function extractFrames(options: FramesOptions): Promise<number> {
   if(!['interval','keyframes','sharpest','scene'].includes(strategy))throw Error('未知抽帧策略')
   if(options.resume&&(strategy!=='interval'||options.deduplicate))throw Error('智能抽帧暂不支持断点续作')
   let timestamps = frameTimes(duration, interval, startTime, endTime)
+  // Sample actual scheduled timestamps. Never thin the schedule of a file-writing job.
+  const preview=(times:number[])=>!folder&&options.samplePreview&&times.length>12
+    ? Array.from({length:12},(_,i)=>times[Math.round((times.length-1)*i/11)])
+    : times
+  timestamps=preview(timestamps)
   // Without a folder picker, retain only a small, bounded set of downloadable frames.
   if (!folder && timestamps.length > 30) {
     throw new Error('当前未选择保存目录。为防止浏览器内存过高，最多支持生成 30 张预览图。请使用 Chrome / Edge 并选择输出目录。')
@@ -95,6 +101,7 @@ export async function extractFrames(options: FramesOptions): Promise<number> {
       }
       timestamps=[...new Set(timestamps)].sort((a,b)=>a-b)
       if(!timestamps.length)throw Error('所选区间没有关键帧')
+      timestamps=preview(timestamps)
       if(!folder&&timestamps.length>30)throw Error('预览模式最多 30 张关键帧，请选择输出目录')
     }
     const [displayWidth, displayHeight] = await Promise.all([

@@ -9,6 +9,10 @@ import type { Cue } from '../../apps/caption-studio/src/lib/captions'
 export const media = shallowRef<File>()
 export const video = shallowRef<Awaited<ReturnType<typeof inspectWithWorker>>>()
 export const container = shallowRef<Awaited<ReturnType<typeof scanContainerInWorker>>>()
+export const transcriptSource = shallowRef<File>()
+watch(media, () => {
+  transcriptSource.value = undefined
+})
 export const cues = ref<Cue[]>([]),
   captionName = ref(''),
   dirty = ref(false)
@@ -40,10 +44,10 @@ export function reset() {
   error.value = message.value = directory.value = ''
   progress.value = 0
 }
-export async function folder(signal: AbortSignal, tool: string) {
+export async function folder(signal: AbortSignal, tool: string, selected?: FileSystemDirectoryHandle) {
   if (!supportsFolderWrite())
     throw Error('保存到目录需要桌面 Chrome 或 Edge，请通过 HTTPS 或 localhost 打开。')
-  const parent = await chooseFolder()
+  const parent = selected ?? (await chooseFolder())
   signal.throwIfAborted()
   const name = 'FrameSlice-' + tool + '-' + crypto.randomUUID()
   const target = await parent.getDirectoryHandle(name, { create: true })
@@ -51,8 +55,7 @@ export async function folder(signal: AbortSignal, tool: string) {
   return target
 }
 type Work = (file: File, signal: AbortSignal, ctx: JobContext) => Promise<string>
-export async function run(type: JobType, work: Work) {
-  const file = media.value
+export async function run(type: JobType, work: Work, file = media.value) {
   if (!file || busy.value) return
   reset()
   busy.value = true
@@ -74,7 +77,8 @@ export async function run(type: JobType, work: Work) {
     progress.value = 1
   } catch (e) {
     message.value = ''
-    if (signal.aborted || (e instanceof Error && e.name === 'AbortError')) message.value = '已取消'
+    if (signal.aborted || (e instanceof Error && e.name === 'AbortError'))
+      message.value = directory.value ? '已取消，已完成的文件保留在输出目录。' : '已取消'
     else error.value = friendlyError(e)
   } finally {
     busy.value = false

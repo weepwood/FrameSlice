@@ -1,3 +1,4 @@
+import {extensionForTrack,normalizedVttToSrt} from './track-format'
 import {
   Conversion, EncodedPacketSink, MkvOutputFormat, Mp4OutputFormat,
   FlacOutputFormat, Mp3OutputFormat, OggOutputFormat,
@@ -52,6 +53,7 @@ export interface ContainerOptions {
   folder: FileSystemDirectoryHandle
   action: ContainerAction
   format: ContainerFormat
+  textFormat?:'vtt'|'srt'
   selectedIds: string[]
   subtitle?: File | null
   subtitles?:{file:File;language:string}[]
@@ -144,15 +146,6 @@ function outputFormat(format: ContainerFormat): OutputFormat {
     case 'mp3': return new Mp3OutputFormat()
     case 'ogg': return new OggOutputFormat()
   }
-}
-
-function extensionForTrack(codec: string, kind: ContainerKind): { ext: string; format: ContainerFormat } {
-  if (kind === 'video') return { ext: 'mkv', format: 'mkv' }
-  if (codec === 'aac') return { ext: 'm4a', format: 'mp4' }
-  if (codec === 'flac') return { ext: 'flac', format: 'flac' }
-  if (codec === 'mp3') return { ext: 'mp3', format: 'mp3' }
-  if (codec === 'opus' || codec === 'vorbis') return { ext: 'ogg', format: 'ogg' }
-  return { ext: 'mkv', format: 'mkv' }
 }
 
 async function verifyOutput(file: File, expected: InputTrack[], sourceDuration: number, subtitleCount: number): Promise<void> {
@@ -323,7 +316,26 @@ export async function executeContainerTask(options: ContainerOptions): Promise<C
     }))
     : [{ selected, filename: `${base}_packaged.${format}`, format, subtitles }]
   const results: ContainerOutput[] = []
-  for(const id of textIds){checkCanceled(signal);const track=Number(id.split(':')[1]),isMkv=id.startsWith('mkv:'),ass=isMkv&&(await probeMatroska(file)).tracks.find(t=>t.number===track)?.codecId==='S_TEXT/ASS',text=isMkv?await extractMkvText(file,track,signal,ass?'ass':'vtt'):await extractMp4Text(file,track,signal),filename=base+'_subtitle_'+track+(ass?'.ass':'.vtt'),blob=new Blob([text.webvtt],{type:ass?'text/plain':'text/vtt'});options.onFileStart(filename);try{await saveBlob(options.folder,filename,blob,signal);const saved=await (await options.folder.getFileHandle(filename)).getFile();if(await saved.text()!==text.webvtt)throw Error('字幕回读校验失败');checkCanceled(signal)}catch(e){await options.folder.removeEntry(filename).catch(()=>{});throw e}const result:ContainerOutput={filename,bytes:blob.size,trackIds:[id],verified:true,subtitleTrackAdded:false};results.push(result);onOutput(result)}
+  for(const id of textIds){
+    checkCanceled(signal)
+    const track=Number(id.split(':')[1]),isMkv=id.startsWith('mkv:')
+    const ass=isMkv&&(await probeMatroska(file)).tracks.find(t=>t.number===track)?.codecId==='S_TEXT/ASS'
+    const text=isMkv?await extractMkvText(file,track,signal,ass?'ass':'vtt'):await extractMp4Text(file,track,signal)
+    const ext=ass?'ass':options.textFormat==='srt'?'srt':'vtt'
+    const body=ext==='srt'?normalizedVttToSrt(text.webvtt):text.webvtt
+    const filename=base+'_subtitle_'+track+'.'+ext
+    const blob=new Blob([body],{type:ext==='vtt'?'text/vtt':'text/plain'})
+    options.onFileStart(filename)
+    try {
+      await saveBlob(options.folder,filename,blob,signal)
+      const saved=await (await options.folder.getFileHandle(filename)).getFile()
+      if(await saved.text()!==body)throw Error('字幕回读校验失败')
+      checkCanceled(signal)
+    }catch(e){await options.folder.removeEntry(filename).catch(()=>{});throw e}
+    const result:ContainerOutput={filename,bytes:blob.size,trackIds:[id],verified:true,subtitleTrackAdded:false}
+    results.push(result)
+    onOutput(result)
+  }
   for (let i = 0; i < plan.length; i++) {
     checkCanceled(signal)
     const item = plan[i]

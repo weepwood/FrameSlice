@@ -67,7 +67,15 @@ async function download(name) {
 }
 try {
   await page.addInitScript(() =>
-    Object.defineProperty(window, 'showDirectoryPicker', { value: () => navigator.storage.getDirectory() }),
+    Object.defineProperty(window, 'showDirectoryPicker', {
+      value: () => {
+        if (window.cancelNextPicker) {
+          window.cancelNextPicker = false
+          throw new DOMException('cancel', 'AbortError')
+        }
+        return navigator.storage.getDirectory()
+      },
+    }),
   )
   await page.goto(url)
   await $('.all a').first().waitFor()
@@ -96,8 +104,11 @@ try {
   await go('keys')
   await job('开始分析')
   assert.ok(JSON.parse(await download('下载分析 JSON')).keyframeCount >= 50)
+  assert.equal(await $('.distribution span').count(), 32)
+  assert.match(await $('.distribution + .stat').innerText(), /56 个关键帧/)
   await go('split')
-  await $('.cols select').first().selectOption('time')
+  await click('按目标时长')
+  await $('details summary').click()
   await $('.cols input[type=number]').fill('15')
   await job('预览分割计划')
   assert.ok((await $('.cols .entry').count()) > 1)
@@ -105,40 +116,82 @@ try {
   await click('预览分割计划')
   await $('.feedback .warning').waitFor()
   assert.match(await $('.feedback').innerText(), /文件名重复/)
-  assert.ok(await $('.wide').isDisabled())
+  assert.ok(await $('.primary.wide').isDisabled())
   await $('.cols input:not([type])').fill('{name}_part_{001}')
   await job('预览分割计划')
   await snap('split')
-  await job('选择目录并分割')
+  await page.evaluate(() => (window.cancelNextPicker = true))
+  await click('选择目录并分割')
+  await settle()
+  assert.match(await $('.feedback').innerText(), /取消/)
+  await click('选择目录')
+  await job('开始分割')
   await go('trim')
   await job('扫描安全切点')
   await $('.cols select').last().selectOption({ index: 5 })
   await job('保存片段')
+  assert.match(await $('.cols .panel').last().innerText(), /5.000 秒/)
   await go('merge')
   await $('fieldset input[type=file]').setInputFiles({ ...video, name: 'second.mp4' })
+  await settle()
+  await page.getByRole('button', { name: '上移' }).nth(1).click()
+  assert.match(await $('.cols .entry').first().innerText(), /second/)
+  await click('恢复原顺序')
+  assert.match(await $('.cols .entry').first().innerText(), /many-keyframes/)
   await job('选择目录并合并')
   await go('frames')
+  await job('生成预览')
+  assert.equal(await $('.thumbs img').count(), 12)
+  assert.match(await $('.still').last().innerText(), /55.00 s/)
+  await $('.zoom').first().click()
+  await $('dialog[open]').waitFor()
+  await click('关闭')
   await $('.cols input[type=number]').nth(1).fill('3')
   await job('生成预览')
+  await click('取消全选')
+  assert.ok(await page.getByRole('button', { name: '保存选中（0）' }).isDisabled())
+  await click('全选')
   await job('保存选中（3）')
+  await page.evaluate(() => (window.cancelNextPicker = true))
+  await click('全部导出到目录')
+  await settle()
+  assert.equal(await $('.thumbs img').count(), 3)
   await job('全部导出到目录')
   await go('smart')
   await job('生成预览')
   assert.ok(await $('.thumbs img').count())
   await go('sheet')
+  await $('.cols select').last().selectOption('1280')
   await job('生成拼图')
+  await page.waitForFunction(() => document.querySelector('.sheet img')?.naturalWidth === 1280)
   assert.equal((await download('下载拼图'))[0], 255)
   await go('convert')
   await $('fieldset input[type=file]').setInputFiles(srt)
   assert.match((await download('下载字幕')).toString(), /WEBVTT/)
+  await $('.cols input[type=number]').fill('-2')
+  assert.ok(await page.getByRole('button', { name: '下载字幕' }).isDisabled())
+  await $('.cols input[type=number]').fill('0.5')
+  await click('将偏移应用到校对草稿')
   await go('proof')
+  assert.equal(await $('.cols input[type=number]').first().inputValue(), '0.5')
+  await $('textarea').fill('撤销测试')
+  await click('撤销本条修改')
+  assert.equal(await $('textarea').inputValue(), 'FrameSlice')
   await $('textarea').fill('修改成功')
   assert.match((await download('下载字幕')).toString(), /修改成功/)
   await go('audio')
   await load(av)
   for (const id of ['audio', 'mute', 'remux', 'mux', 'subtitle']) {
     if (id !== 'audio') await go(id)
-    if (id === 'mux') await $('fieldset input[type=file]').setInputFiles(srt)
+    if (id === 'mux') {
+      await page.evaluate((raw) => {
+        const dataTransfer = new DataTransfer()
+        dataTransfer.items.add(new File([raw], 'drop.srt', { type: 'text/plain' }))
+        document.querySelector('.tb').dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true }))
+      }, srt.buffer.toString())
+      assert.match(await $('.source').innerText(), /black-h264-aac.mp4/)
+      assert.match(await $('fieldset').innerText(), /drop.srt/)
+    }
     if (id === 'remux') await $('fieldset select').selectOption('mkv')
     if (id === 'subtitle') {
       const base64 = await page.evaluate(async () => {
@@ -150,10 +203,26 @@ try {
       })
       await load({ name: 'subs.mkv', mimeType: 'video/x-matroska', buffer: Buffer.from(base64, 'base64') })
     }
+    if (id === 'audio') {
+      await job('试听')
+      await page.waitForFunction(() => document.querySelector('audio')?.duration > 0)
+      assert.equal(await $('.sound span').count(), 96)
+      assert.match(await $('.stat').first().innerText(), /audio_.*m4a/)
+    }
+    if (id === 'subtitle') {
+      await job('预览')
+      assert.match(await $('.excerpt').innerText(), /FrameSlice/)
+    }
     const exportButton = $('fieldset button.primary')
     assert.ok(await exportButton.isDisabled())
     await $('.cols .panel:last-child input[type=checkbox]').check()
     await job((await exportButton.innerText()).trim())
+    if (id === 'subtitle') {
+      await $('fieldset select').selectOption('srt')
+      assert.ok(await exportButton.isDisabled())
+      await $('.cols .panel:last-child input[type=checkbox]').check()
+      await job((await exportButton.innerText()).trim())
+    }
   }
   const outputs = await page.evaluate(async () => {
     const out = []
@@ -164,7 +233,7 @@ try {
           out.push({
             name: file.name,
             size: file.size,
-            text: file.name.endsWith('.vtt') ? await file.text() : '',
+            text: /\.(srt|vtt)$/.test(file.name) ? await file.text() : '',
           })
         }
     }
@@ -179,14 +248,19 @@ try {
         o.text.includes('00:00:01.100 --> 00:00:02.000'),
     ),
   )
+  assert.ok(outputs.some((o) => o.name.endsWith('.srt') && o.text.includes('00:00:01,100 --> 00:00:02,000')))
   await go('speech')
   await load(av)
+  assert.equal(await $('fieldset input[type=radio]:checked').count(), 1)
+  assert.equal(await $('fieldset pre').count(), 0)
   await page.route('https://**/*', (r) => r.abort())
   const worker = page.waitForEvent('worker', (w) => w.url().includes('transcribe.worker'))
   await click('开始识别')
   await worker
   await click('取消')
   await settle()
+  assert.match(await $('.feedback').innerText(), /已取消/)
+  assert.ok(await page.getByRole('button', { name: '开始识别' }).isEnabled())
   await $('.nav[href="#/jobs"]').click()
   await $('.panel .entry').first().waitFor()
   assert.deepEqual(errors, [])

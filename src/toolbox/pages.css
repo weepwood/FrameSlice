@@ -151,7 +151,7 @@
   margin-top: 10px;
   max-width: 55%;
 }
-.tb :where(input:not([type='checkbox']), select, textarea, button, .search) {
+.tb :where(input:not([type='checkbox'], [type='radio']), select, textarea, button, .search) {
   border: 1px solid var(--line);
   border-radius: calc(var(--fs-radius) + 3px);
   background: var(--fs-surface);
@@ -405,7 +405,7 @@
   height: 16px;
   flex: none;
 }
-.tb label :is(input:not([type='checkbox']), select, textarea) {
+.tb label :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
   margin-top: 6px;
 }
 .tb .entry {
@@ -542,4 +542,247 @@
   .tb .thumbs {
     grid-template-columns: repeat(2, 1fr);
   }
+}
+
+.tb .stat,
+.tb .tag,
+.tb .segmented {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tb .tag {
+  font-size: 12px;
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--tint);
+  color: var(--brand);
+  white-space: nowrap;
+}
+.tb .stat {
+  justify-content: space-between;
+  padding: 12px 0;
+  color: var(--sub);
+  border-bottom: 1px solid var(--line);
+}
+.tb .stat strong {
+  color: var(--fs-text);
+  text-align: right;
+  flex: 1;
+}
+.tb .stat + h3 {
+  margin-top: 22px;
+}
+.tb .segmented,
+.tb .note,
+.tb .excerpt {
+  background: var(--fs-bg);
+  border-radius: 10px;
+  padding: 12px;
+}
+.tb .segmented {
+  padding: 4px;
+  gap: 0;
+}
+.tb .segmented button {
+  flex: 1;
+  background: none;
+  border: none;
+  color: var(--sub);
+}
+.tb .segmented [aria-pressed='true'] {
+  color: var(--brand);
+  background: var(--fs-surface);
+  box-shadow: 0 1px 4px #16284c14;
+}
+.tb details {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.tb summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.tb .cols label.track {
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  padding: 13px;
+  margin: 9px 0;
+  cursor: pointer;
+}
+.tb .track:has(input:checked) {
+  background: var(--tint);
+  border-color: var(--brand) !important;
+}
+.tb input[type='radio'] {
+  accent-color: var(--brand);
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.tb .cols input[type='file'] {
+  font-size: 13px;
+  padding: 7px;
+}
+.tb input::file-selector-button {
+  color: var(--brand);
+  font: inherit;
+  font-weight: 600;
+  border: none;
+  padding: 6px 10px;
+  margin-right: 10px;
+  border-radius: 6px;
+  background: var(--tint);
+  cursor: pointer;
+}
+.tb .excerpt {
+  max-height: 190px;
+  overflow: auto;
+  color: var(--fs-text);
+  white-space: pre-wrap;
+  font: 13px/1.65 var(--fs-font);
+}
+.tb .chart.sound {
+  align-items: center;
+  height: 90px;
+  background: var(--tint);
+  padding: 10px;
+  border-radius: 10px;
+}
+.tb .chart.sound span {
+  background: #8951ef;
+}
+.tb .distribution {
+  height: 115px;
+}
+.tb .distribution span {
+  background: linear-gradient(#78b2ff, #325afa);
+}
+.tb audio {
+  width: 100%;
+}
+.tb .monitor,
+.tb .still {
+  position: relative;
+}
+.tb .monitor strong {
+  pointer-events: none;
+  position: absolute;
+  bottom: 23%;
+  left: 5%;
+  width: 90%;
+  text-align: center;
+  white-space: pre-line;
+  color: white;
+  background: #000a;
+  padding: 5px;
+}
+.tb .range {
+  border-radius: 6px;
+  background: var(--tint);
+  overflow: hidden;
+}
+.tb .range div {
+  height: 12px;
+  background: var(--brand);
+}
+.tb .still button:first-child,
+.tb .sheet {
+  width: 100%;
+  cursor: pointer;
+}
+.tb .sheet {
+  padding: 0;
+  cursor: zoom-in;
+}
+.tb .thumbs .zoom {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  color: white;
+  background: #182545ce;
+  border-radius: 7px;
+  border: none;
+  min-height: 28px;
+  width: 28px;
+  padding: 0;
+  font-size: 18px;
+}
+.tb .thumbs img {
+  display: block;
+  aspect-ratio: 16/9;
+  object-fit: contain;
+  background: #121624;
+}
+.tb dialog {
+  background: var(--fs-surface);
+  color: var(--fs-text);
+  border: 0;
+  border-radius: 14px;
+  max-width: 92vw;
+}
+.tb dialog::backdrop {
+  background: #0b1126bc;
+}
+.tb dialog img {
+  display: block;
+  max-width: 85vw;
+  max-height: 76vh;
+  object-fit: contain;
+  margin-bottom: 10px;
+}
+.tb .cols .wide {
+  margin-top: 10px;
+}
+.tb .cols .row > label {
+  flex: 1;
+}
+@media (min-width: 991px) {
+  .tb .cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 580px) {
+  .tb .tag {
+    display: none;
+  }
+  .tb .stat {
+    font-size: 13px;
+  }
+  .tb .actions {
+    gap: 7px;
+  }
+  .tb .actions button {
+    padding-inline: 8px;
+  }
+  .tb .segmented button {
+    padding-inline: 6px;
+  }
+}
+
+.tb .cols input.pickerOnly {
+  color: transparent;
+  cursor: pointer;
+}
+.tb .cols input.pickerOnly::file-selector-button {
+  width: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.tb .cols .stat > button {
+  padding: 5px 10px;
+  min-height: 32px;
+}
+.tb .cols label.track small {
+  line-height: 1.45;
+}
+.tb .cols .actions {
+  flex-wrap: wrap;
+}
+.tb input[type='radio']:disabled,
+.tb input[type='checkbox']:disabled {
+  cursor: not-allowed;
+}
+.tb .cols button:focus-visible {
+  outline-offset: 1px;
 }

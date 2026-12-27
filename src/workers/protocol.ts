@@ -24,6 +24,7 @@ export type WorkerStart =
     })
   | (WorkerBase & {
       mode: 'frames'
+      samplePreview?:boolean
       duration: number
       interval: number
       startTime: number
