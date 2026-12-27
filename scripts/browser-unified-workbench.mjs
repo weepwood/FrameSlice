@@ -1,5 +1,6 @@
 import {chromium} from 'playwright-core';
 import {mkdir,readFile} from 'node:fs/promises';
+import {testOutputPresets} from './output-presets.mjs';
 import {themeOption} from './select-option.mjs';
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try{
@@ -129,6 +130,7 @@ try{
  await page.locator('.status-card.success').waitFor();
  await page.locator('.frame-tile img').first().waitFor();
  if(await page.evaluate(()=>window.unexpectedPicker))throw Error('preview opened folder picker');
+ await testOutputPresets(browser);
  if(errors.length)throw Error(errors.join('; '));
  console.log(JSON.stringify({inspectorEmptyAndLoaded:'passed',sharedHeader:'passed',sharedBody:'passed',compactStatusHeight:statusHeight,resources:'passed',sharedJobStatus:'passed',theme:'passed',mobile:'passed'}));
 }finally{await browser.close()}

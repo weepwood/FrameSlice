@@ -4,6 +4,8 @@ import {loadMediaPlayer} from './player/load'
 import {restorePlayback,savePlayback} from './player/preferences'
 import HistoryClear from './components/HistoryClear.vue'
 import WorkbenchChoice from './components/WorkbenchChoice.vue'
+import OutputPresets from './components/OutputPresets.vue'
+import type {OutputSettings} from './lib/output-presets'
 import WorkspaceNav from './components/WorkspaceNav.vue'
 import ImportSurface from './components/ImportSurface.vue'
 import WorkspaceHeader from './components/WorkspaceHeader.vue'
@@ -176,6 +178,42 @@ const frameEnd = ref(0)
 const imageFormat = ref<FrameFormat>('image/jpeg')
 const imageWidth = ref<FrameWidth>(1920)
 const jpegQuality = ref(0.9)
+
+const outputSettings=computed<OutputSettings>(()=>mode.value==='frames'?{
+  mode:'frames', strategy:frameStrategy.value, interval:interval.value, format:imageFormat.value,
+  width:imageWidth.value, quality:jpegQuality.value, deduplicate:deduplicate.value,
+  candidates:candidateCount.value, sharpness:minSharpness.value, threshold:sceneThreshold.value,
+}:{
+  mode:'split',strategy:splitStrategy.value,size:size.value,unit:sizeUnit.value,
+  minutes:splitMinutes.value,verification:verificationLevel.value,
+})
+const presetLock=computed(()=>{
+  if(status.value==='running'||loading.value||choosingFolder.value||planning.value)return '请等待当前操作结束。'
+  if(resumeSession.value)return '当前已关联续作任务，不能变更预设。'
+  if(mode.value==='split'&&manualCuts.value.length)return '请先清除手动切点，再使用分割预设。'
+  return ''
+})
+function applyOutputSettings(p:OutputSettings){
+  if(presetLock.value||p.mode!==mode.value)return
+  if(p.mode==='split'){
+    splitStrategy.value=p.strategy
+    size.value=p.size
+    sizeUnit.value=p.unit
+    splitMinutes.value=p.minutes
+    verificationLevel.value=p.verification
+    planError.value=''
+  }else{
+    frameStrategy.value=p.strategy
+    interval.value=p.interval
+    imageFormat.value=p.format
+    imageWidth.value=p.width
+    jpegQuality.value=p.quality
+    deduplicate.value=p.deduplicate
+    candidateCount.value=p.candidates
+    minSharpness.value=p.sharpness
+    sceneThreshold.value=p.threshold
+  }
+}
 
 const targetBytes = computed(() => sizeToBytes(size.value, sizeUnit.value))
 const currentPlanKey=computed(()=>JSON.stringify([file.value?.name,file.value?.size,file.value?.lastModified,splitStrategy.value,targetBytes.value,splitMinutes.value,manualCuts.value]))
@@ -754,7 +792,10 @@ onBeforeUnmount(() => {
           </template>
         </section>
 
-        <Teleport :to="settingsTarget || 'body'" :disabled="!settingsInInspector"><section class="fs-output-settings" aria-label="输出设置"><div class="step-head step-two"><h2>输出设置</h2></div>
+        <Teleport :to="settingsTarget || 'body'" :disabled="!settingsInInspector"><section class="fs-output-settings" aria-label="输出设置"><div class="step-head step-two"><h2>输出设置</h2>
+          <OutputPresets :key="mode" :settings="outputSettings" :locked="presetLock"
+            :resume-enabled="resumeEnabled" @apply="applyOutputSettings"/>
+        </div>
         <section class="config-panel" v-if="mode === 'split'">
           <div class="config-row">
             <div class="setting-copy"><div class="setting-icon"><Scissors :size="19"/></div><div><strong>分割方式</strong></div></div>

@@ -101,3 +101,12 @@
   .fs-workbench .fs-jobs-utilities>.fs-analysis {padding:14px}
   .fs-presets button {flex:auto;min-height:40px;padding:6px 19px}
 }
+
+.fs-range-actions {display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-block:10px}
+.fs-range-actions :is(kbd,span) {font:12px var(--fs-font);font-variant-numeric:tabular-nums;color:var(--fs-muted)}
+.fs-range-actions kbd {border:1px solid var(--fs-border);border-radius:4px;min-width:16px;text-align:center;background:var(--fs-bg)}
+.fs-range-actions span {margin-inline-start:auto}
+@media(max-width:800px) {
+  .fs-range-actions kbd {display:none}
+  .fs-range-actions .fs-tool-button {min-height:38px;flex:auto;justify-content:center}
+}
