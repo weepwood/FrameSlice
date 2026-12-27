@@ -1,6 +1,6 @@
 import {chromium} from 'playwright-core';
 import {mkdir} from 'node:fs/promises';
-import {themeOption} from './select-option.mjs';
+import {selectOption,themeOption} from './select-option.mjs';
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try{
  const page=await browser.newPage({viewport:{width:1440,height:900}});
@@ -29,6 +29,23 @@ try{
  if(await host.getByRole('toolbar',{name:'字幕校对工具'}).count())throw Error('empty toolbar visible');
  await host.getByRole('button',{name:'语音转录',exact:true}).click();
  await host.getByRole('tab',{name:'转录'}).and(host.locator('[aria-selected=true]')).waitFor();
+ const checkTranscription=async()=>{
+  const panel=host.locator('.transcribe-panel');
+  await panel.waitFor();
+  await panel.evaluate(el=>{
+   const tab=el.closest('.caption-tab-content'),bounds=tab.getBoundingClientRect();
+   if(tab.scrollWidth>tab.clientWidth+1)throw Error('transcription settings overflow');
+   for(const item of el.querySelectorAll('.settings-grid>*,.transcribe-bottom')){
+    const box=item.getBoundingClientRect();
+    if(!box.height||box.top<bounds.top-1||box.bottom>bounds.bottom+1)
+     throw Error('transcription controls clipped by '+(box.bottom-bounds.bottom)+'px');
+   }
+  });
+ };
+ await checkTranscription();
+ await page.setViewportSize({width:1280,height:720});await checkTranscription();
+ await selectOption(page,'计算后端','CPU / WASM',host);
+ await page.setViewportSize({width:1440,height:900});
  await host.getByRole('tab',{name:'字幕',exact:true}).click();
  await host.getByRole('button',{name:'加载示例字幕'}).click();
  await host.getByRole('textbox',{name:'第 1 条字幕',exact:true}).waitFor();
@@ -65,6 +82,8 @@ try{
  await bold.click();
  await host.getByRole('tab',{name:'导出',exact:true}).click();await host.getByRole('button',{name:'SRT 通用字幕文件',exact:true}).waitFor();
  await host.getByRole('tab',{name:'转录',exact:true}).click();await host.getByRole('button',{name:/重新生成字幕|开始自动转录/}).waitFor();
+ await checkTranscription();
+ if(!(await host.getByRole('combobox',{name:'计算后端'}).innerText()).includes('CPU / WASM'))throw Error('backend lost after switching tabs');
  await host.getByRole('tab',{name:'字幕',exact:true}).click();
  await mkdir('visual-regression',{recursive:true});
  await themeOption(page,'light');await page.screenshot({path:'visual-regression/editor-redesign-light.png',animations:'disabled'});
@@ -75,5 +94,9 @@ try{
  const labels=await host.locator('.timeline-ruler span').evaluateAll(els=>els.map(el=>({left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right})));
  if(labels.length<2||labels.some((r,i)=>i>0&&r.left<labels[i-1].right+2))throw Error('narrow ruler labels overlap');
  await page.screenshot({path:'visual-regression/editor-redesign-dark-390.png',animations:'disabled'});
- console.log(JSON.stringify({multilineEditor:'passed',currentCueIndicator:'passed',fullWidthTimeline:'passed',footerVisible:'passed',auxiliaryPanels:'passed',emptyEntryRouting:'passed',emptyToolsHidden:'passed',alignedPanels:'passed',baseUIMenu:'passed',replace:'passed',mobile:'passed'}));
+ await host.getByRole('tab',{name:'转录',exact:true}).click();
+ await checkTranscription();
+ await selectOption(page,'计算后端','自动（GPU 优先）',host);
+ await checkTranscription();
+ console.log(JSON.stringify({multilineEditor:'passed',currentCueIndicator:'passed',fullWidthTimeline:'passed',footerVisible:'passed',transcriptionFit:'passed',auxiliaryPanels:'passed',emptyEntryRouting:'passed',emptyToolsHidden:'passed',alignedPanels:'passed',baseUIMenu:'passed',replace:'passed',mobile:'passed'}));
 }finally{await browser.close()}
