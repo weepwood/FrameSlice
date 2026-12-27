@@ -1,12 +1,12 @@
 import {chromium,firefox,webkit} from 'playwright-core';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
-import {themeOption,selectOption} from './select-option.mjs';
+import {themeOption,chooseSegment} from './select-option.mjs';
 const engine=process.env.BROWSER_ENGINE??'chromium';
 const type={chromium,firefox,webkit}[engine];if(!type)throw Error('unknown browser');
 const browser=await type.launch({headless:true,...(engine==='chromium'?{executablePath:process.env.CHROME_PATH,args:['--no-sandbox']}:{})});
 try{
  const page=await browser.newPage({viewport:{width:1440,height:900}});
- const url=process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/';
+ const url=(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench';
  await page.goto(url,{waitUntil:'networkidle'});
  await page.getByRole('button',{name:'字幕工作台'}).click();
  const host=page.locator('.caption-react-host');
@@ -57,7 +57,7 @@ try{
  const bytes=Buffer.from((await readFile(new URL('../tests/fixtures/many-keyframes-h264.mp4.b64',import.meta.url),'utf8')).trim(),'base64');
  await page.locator('input[type=file][accept^="video/*,.mp4"]').setInputFiles({name:'numeric.mp4',mimeType:'video/mp4',buffer:bytes});
  await page.locator('.file-codec').waitFor();
- await selectOption(page,'分割方式','按视频时长');
+ await chooseSegment(page,'分割方式','按视频时长');
  const num=page.getByRole('spinbutton',{name:'每段时长（分钟）'});
  await num.fill('0.018');await num.press('Tab');
  if(Math.abs(Number(await num.inputValue())-.018)>.000001)throw Error('Vue direct precision lost: '+await num.inputValue());

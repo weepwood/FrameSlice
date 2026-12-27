@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="heroart" viewBox="0 0 460 220" fill="none" aria-hidden="true">
+<defs>
+<linearGradient id="blue" x2=".8" y2="1"><stop stop-color="#8edbff"/><stop offset=".47" stop-color="#508cff"/><stop offset="1" stop-color="#4944ec"/></linearGradient>
+<linearGradient id="edge" x2=".8" y2=".8"><stop stop-color="#78aaff"/><stop offset="1" stop-color="#3535c8"/></linearGradient>
+<linearGradient id="glass" x2=".9" y2=".9"><stop stop-color="white"/><stop offset="1" stop-color="#cee8ff" stop-opacity=".48"/></linearGradient>
+<filter id="soft" x="-60%" y="-70%" width="240%" height="260%"><feGaussianBlur stdDeviation="9"/></filter>
+<g id="card"><rect width="155" height="110" rx="19"/></g>
+</defs>
+<g stroke="#fff" opacity=".64"><ellipse cx="248" cy="114" rx="204" ry="63" transform="rotate(-16 248 114)"/><ellipse cx="253" cy="112" rx="258" ry="91" transform="rotate(-16 253 112)"/></g>
+<ellipse cx="247" cy="188" rx="112" ry="11" filter="url(#soft)" fill="#465ae6" opacity=".23"/>
+<g transform="translate(142 71) skewY(-12) rotate(5)">
+<use href="#card" x="78" y="-10" fill="#9984fc" opacity=".5" stroke="white" stroke-width="3"/>
+<use href="#card" x="47" y="1" fill="url(#glass)" stroke="white" stroke-width="2"/>
+<use href="#card" x="28" y="19" fill="#303bd3" filter="url(#soft)" opacity=".32"/>
+<use href="#card" x="11" y="17" fill="url(#edge)"/>
+<use href="#card" x="5" y="15" fill="url(#blue)" stroke="#a0caff" stroke-width="1.5"/>
+<path d="M19 49H146M19 91H146" stroke="white" stroke-opacity=".36" stroke-dasharray="7 7" stroke-width="7" transform="translate(0 0) scale(1 1)" opacity="0"/>
+<path d="M20 30H145M20 109H145" stroke="#e6f5ff" stroke-opacity=".72" stroke-dasharray="8 8" stroke-width="6"/>
+<path d="M70 50Q63 46 63 55V88Q63 97 71 92L101 75Q108 71 101 67Z" fill="#193dc4" opacity=".35" transform="translate(2 4)"/>
+<path d="M70 50Q63 46 63 55V88Q63 97 71 92L101 75Q108 71 101 67Z" fill="white"/>
+</g>
+<g transform="translate(306 111) rotate(12)"><rect x="3" y="6" width="66" height="61" rx="16" fill="#9990ef" opacity=".42"/><rect width="66" height="61" rx="16" fill="url(#glass)" stroke="#fff" stroke-width="2"/><path d="M16 29v6m8-14v21m9-29v35m9-26v17m8-12v7" stroke="#6553ee" stroke-linecap="round" stroke-width="4"/></g>
+<g stroke="#6893fa" stroke-linecap="round" stroke-width="3"><path d="M109 74h14m-7-7v14M364 49h12m-6-6v12"/></g><circle cx="94" cy="149" r="5" fill="#fff"/><circle cx="406" cy="110" r="5" fill="#ab9afa"/></svg>

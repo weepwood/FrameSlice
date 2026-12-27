@@ -11,7 +11,7 @@ try{
  for(const viewport of [{width:1440,height:900},{width:390,height:844}])for(const theme of ['light','dark']){
   const ctx=await browser.newContext({viewport,deviceScaleFactor:1,colorScheme:theme,locale:'zh-CN',timezoneId:'UTC',reducedMotion:'reduce'})
   try{
-   const page=await ctx.newPage();await page.goto(process.env.APP_URL||'http://127.0.0.1:4173/FrameSlice/')
+   const page=await ctx.newPage();await page.goto((process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench')
    await themeOption(page,theme)
    for(const [mode,button] of [['split','无损分割'],['frames','定时抽帧'],['captions','字幕工作台'],['jobs','任务中心']]){
     await page.getByRole('button',{name:new RegExp(button)}).first().click()
@@ -38,5 +38,7 @@ try{
    await page.getByRole('button',{name:'字幕工作台',exact:true}).click();const caption=page.locator('.caption-react-host');await caption.getByRole('button',{name:'工程操作'}).click();await caption.getByRole('menuitem',{name:'打开工程',exact:true}).waitFor();await evidence('caption-project-menu');await page.keyboard.press('Escape');await caption.getByRole('menu').waitFor({state:'hidden'});await caption.getByRole('tab',{name:'转录',exact:true}).click();const model=caption.getByRole('combobox',{name:'识别模型'});await model.scrollIntoViewIfNeeded();await evidence('caption-transcribe');await model.click();await page.getByRole('option',{name:'Base · 均衡 (~80 MB)',exact:true}).waitFor();await evidence('menu-caption');await page.keyboard.press('Escape');await page.getByRole('listbox').waitFor({state:'hidden'});if(await model.getAttribute('aria-expanded')!=='false')throw Error('Caption popup did not close')
   }finally{await ctx.close()}
  }
- await writeFile(join(dir,'candidate.json'),JSON.stringify({schema:1,chrome:browser.version(),commit:process.env.GITHUB_SHA??null,images:results},null,2))
+ const manifest={schema:1,chrome:browser.version(),commit:process.env.GITHUB_SHA??null,images:results}
+ await writeFile(join(dir,'candidate.json'),JSON.stringify(manifest,null,2))
+ if(process.env.CI) console.log('Visual candidate manifest',JSON.stringify(manifest))
 }finally{await browser.close()}

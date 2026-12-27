@@ -27,6 +27,7 @@ async function run(message: WorkerStart, controller: AbortController): Promise<v
       const results = await splitVideo({
         file,
         folder,
+        naming: message.naming,
         maxBytes: message.maxBytes,
         planOnly: message.planOnly,
         manualCuts:message.manualCuts,
@@ -47,6 +48,7 @@ async function run(message: WorkerStart, controller: AbortController): Promise<v
       count = await extractFrames({
         file,
         folder,
+        naming: message.naming,
         duration: message.duration,
         resume,
         interval: message.interval,
@@ -55,7 +57,7 @@ async function run(message: WorkerStart, controller: AbortController): Promise<v
         format: message.format,
         width: message.width,
         quality: message.quality,
-        strategy:message.strategy,deduplicate:message.deduplicate,candidates:message.candidates,minSharpness:message.minSharpness,sceneThreshold:message.sceneThreshold,
+        samplePreview:message.samplePreview,strategy:message.strategy,deduplicate:message.deduplicate,candidates:message.candidates,minSharpness:message.minSharpness,sceneThreshold:message.sceneThreshold,
         onFiltered:(timestamp,reason)=>send({kind:'filtered',id,timestamp,reason}),
         signal: controller.signal,
         onFileStart: filename => send({ kind: 'fileStarted', id, filename }),

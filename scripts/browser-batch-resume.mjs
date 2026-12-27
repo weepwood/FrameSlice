@@ -11,7 +11,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,head
 try{
  const context=await browser.newContext()
  await context.addInitScript(()=>Object.defineProperty(window,'showDirectoryPicker',{configurable:true,value:()=>navigator.storage.getDirectory()}))
- const page=await context.newPage();await page.goto(process.env.APP_URL||'http://127.0.0.1:4173/FrameSlice/')
+ const page=await context.newPage();await page.goto((process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench')
  const center=page.locator('.fs-job-center')
  await page.getByRole('button',{name:'任务中心'}).click()
  await center.getByLabel('批量媒体文件').setInputFiles(files)

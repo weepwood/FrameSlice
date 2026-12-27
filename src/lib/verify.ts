@@ -90,13 +90,14 @@ async function verifyCoverage(sink:EncodedPacketSink,expected:PacketCoverage,sig
   assertCoverage(expected,actual,label)
 }
 
-export async function fingerprintTrack(sink: EncodedPacketSink, signal: AbortSignal): Promise<PacketDigest> {
+export async function fingerprintTrack(sink: EncodedPacketSink, signal: AbortSignal, progress?:(bytes:number)=>void): Promise<PacketDigest> {
   const checksum = new PacketFingerprint()
   let packets = 0
   for await (const packet of sink.packets()) {
     checkCanceled(signal)
     checksum.add(packet.data)
     if ((++packets & 255) === 0) {
+      progress?.(checksum.digest().bytes)
       // Yield to the Worker event loop so a deep 12GB verification can be canceled.
       await new Promise<void>(resolve => setTimeout(resolve, 0))
       checkCanceled(signal)

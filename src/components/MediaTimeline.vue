@@ -32,7 +32,23 @@ function point(e:{clientX:number},force=false){const r=track.value?.getBoundingC
 function down(e:PointerEvent,kind:Drag['kind']='track',cut?:number){if(p.disabled||e.button!==0||drag.value||!track.value)return;e.preventDefault();e.stopPropagation();track.value.focus({preventScroll:true});track.value.setPointerCapture(e.pointerId);const t=point(e);drag.value={pointer:e.pointerId,kind,origin:t,value:t,cut,clientX:e.clientX,moved:false}}
 function move(e:PointerEvent){const d=drag.value;if(!d||e.pointerId!==d.pointer)return;d.moved||=Math.abs(e.clientX-d.clientX)>4;d.value=point(e,d.kind==='cut');if(d.kind==='start')d.value=clamp(d.value,0,Math.max(0,p.end-.001));if(d.kind==='end')d.value=clamp(d.value,Math.min(p.duration,p.start+.001),p.duration)}
 function up(e:PointerEvent){const d=drag.value;if(!d||e.pointerId!==d.pointer)return;move(e);drag.value=null;if(p.disabled)return;if(d.kind==='cut'){if(d.moved&&d.cut!==undefined)emit('moveCut',d.cut,d.value);return}if(d.kind==='start'||d.kind==='end'){if(d.moved)emit('range',d.kind==='start'?d.value:p.start,d.kind==='end'?d.value:p.end);return}emit('seek',round(d.value));if(p.mode==='frames'&&d.moved&&Math.abs(d.value-d.origin)>=.001)emit('range',Math.min(d.origin,d.value),Math.max(d.origin,d.value))}
-function keydown(e:KeyboardEvent){if(p.disabled||e.target!==track.value)return;const step=e.shiftKey?1:.1;let t=p.time;if(e.key==='ArrowRight')t+=step;else if(e.key==='ArrowLeft')t-=step;else if(e.key==='Home')t=0;else if(e.key==='End')t=p.duration;else if(e.key==='+'||e.key==='='){e.preventDefault();setZoom(zoom.value*2);return}else if(e.key==='-'){e.preventDefault();setZoom(zoom.value/2);return}else return;e.preventDefault();emit('seek',round(clamp(t,0,p.duration)))}
+const markTime=computed(()=>clamp(round(p.time),0,p.duration))
+const canMarkStart=computed(()=>!p.disabled && markTime.value<p.end && markTime.value!==p.start)
+const canMarkEnd=computed(()=>!p.disabled && markTime.value>p.start && markTime.value!==p.end)
+function mark(side:'start'|'end'){
+  if(side==='start'?canMarkStart.value:canMarkEnd.value)changeHandle(side,markTime.value)
+}
+function keydown(e:KeyboardEvent){
+  if(p.disabled||e.target!==track.value)return
+  if(p.mode==='frames'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.isComposing){
+    const key=e.key.toLowerCase()
+    if(key==='i'||key==='o'){
+      e.preventDefault()
+      if(!e.repeat)mark(key==='i'?'start':'end')
+      return
+    }
+  }
+  const step=e.shiftKey?1:.1;let t=p.time;if(e.key==='ArrowRight')t+=step;else if(e.key==='ArrowLeft')t-=step;else if(e.key==='Home')t=0;else if(e.key==='End')t=p.duration;else if(e.key==='+'||e.key==='='){e.preventDefault();setZoom(zoom.value*2);return}else if(e.key==='-'){e.preventDefault();setZoom(zoom.value/2);return}else return;e.preventDefault();emit('seek',round(clamp(t,0,p.duration)))}
 function changeHandle(side:'start'|'end',value:number){if(!Number.isFinite(value))return;if(side==='start'&&value>=0&&value<p.end)emit('range',value,p.end);if(side==='end'&&value>p.start&&value<=p.duration)emit('range',p.start,value)}
 function handleKey(e:KeyboardEvent,side:'start'|'end'){if(p.disabled||!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();e.stopPropagation();changeHandle(side,round(clamp((side==='start'?p.start:p.end)+(e.key==='ArrowRight'?1:-1)*(e.shiftKey?1:.1),0,p.duration)))}
 const rangeStart=computed(()=>drag.value?.kind==='start'?drag.value.value:drag.value?.kind==='track'&&drag.value.moved?Math.min(drag.value.origin,drag.value.value):p.start)
@@ -64,6 +80,12 @@ const shownCuts=computed(()=>p.cuts.map(t=>({key:t,time:drag.value?.kind==='cut'
  <label class="fs-timeline-slider"><span>定位</span><input type="range" :min="0" :max="duration" step=".01" :value="time" :disabled="disabled" @input="emit('seek',Number(($event.target as HTMLInputElement).value))" aria-label="定位播放位置"/></label>
  <div class="fs-timeline-legend"><span><i class="legend-key"/> {{mode==='split'?'安全关键帧':'编码关键帧'}}</span><span><i class="legend-play"/> 播放位置</span><span v-if="mode==='split'"><i class="legend-cut"/> 手动切点</span><span v-else><i class="legend-range"/> 抽帧区间</span></div>
  <div class="fs-timeline-toolbar"><small>{{humanTime(offset)}} — {{humanTime(offset+span)}}</small><small>Ctrl / ⌘ + 滚轮缩放 · Shift + 滚轮平移</small><small v-if="mode==='split'&&cuts.length">手动切点优先</small></div>
+ <div v-if="mode==='frames'" class="fs-range-actions" role="group" aria-label="按播放位置选取抽帧范围">
+  <button type="button" class="fs-tool-button" :disabled="!canMarkStart" @click="mark('start')" title="时间轴聚焦时按 I">设为起点 <kbd aria-hidden="true">I</kbd></button>
+  <button type="button" class="fs-tool-button" :disabled="!canMarkEnd" @click="mark('end')" title="时间轴聚焦时按 O">设为终点 <kbd aria-hidden="true">O</kbd></button>
+  <button type="button" class="fs-tool-button" :disabled="disabled||(start===0&&end===duration)" @click="emit('range',0,duration)">恢复全片</button>
+  <span role="status">{{end>start?(end-start).toFixed(3)+' 秒':'请调整起止位置'}}</span>
+ </div>
  <div v-if="mode==='frames'" class="fs-timeline-toolbar"><label>起点秒 <WorkbenchNumber label="时间轴抽帧起点" :model-value="start" :min="0" :max="end" :step=".001" :disabled="disabled" @update:model-value="v=>changeHandle('start',v)"/></label><label>终点秒 <WorkbenchNumber label="时间轴抽帧终点" :model-value="end" :min="start" :max="duration" :step=".001" :disabled="disabled" @update:model-value="v=>changeHandle('end',v)"/></label></div>
  <div v-if="mode==='split'&&cuts.length" class="fs-timeline-cuts"><button v-for="t in cuts" :key="t" class="secondary-button" :disabled="disabled" @click="emit('remove',t)">{{humanTime(t)}} ×</button></div>
 </section>

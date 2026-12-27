@@ -13,7 +13,7 @@ if(!Number.isSafeInteger(minBytes)||minBytes<1||!source.isFile()||source.size<mi
 const timeout=Number(process.env.STRESS_TIMEOUT_MS||7200000)
 const scenario=process.env.STRESS_SCENARIO||'success',deep=process.env.STRESS_DEEP==='1',runs=Number(process.env.STRESS_RUNS||1)
 if(!['success','cancel','quota'].includes(scenario)||!Number.isInteger(runs)||runs<1||runs>2||scenario!=='success'&&runs!==1)throw Error('invalid scenario')
-const origin=process.env.APP_URL||'http://127.0.0.1:4173/FrameSlice/'
+const origin=(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench'
 const report={kind:'real-browser-opfs',source:{name:basename(input),bytes:source.size},minimumBytes:minBytes,qualifies12GB:source.size>=12000000000,platform:platform(),arch:arch(),systemRamBytes:totalmem(),startedAt:new Date().toISOString(),status:'failed',scenario,deep,runs,runReports:[],samples:[],errors:[]}
 let context,interval,started=Date.now(),sampling=false,processingStarted=null
 const profile=await mkdtemp(join(tmpdir(),'frameslice-chrome-profile-'))

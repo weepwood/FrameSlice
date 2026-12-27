@@ -1,8 +1,8 @@
 import {chromium} from 'playwright-core';
 import {readFile,mkdir} from 'node:fs/promises';
-import {selectOption,themeOption} from './select-option.mjs';
+import {chooseSegment,themeOption} from './select-option.mjs';
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
-const url=process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/';
+const url=(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench';
 const fixture=async name=>Buffer.from((await readFile(new URL('../tests/fixtures/'+name,import.meta.url),'utf8')).trim(),'base64');
 try{
  const page=await browser.newPage({viewport:{width:1440,height:900},acceptDownloads:true});
@@ -45,7 +45,7 @@ try{
  if(current.includes(oldUrl)||await page.evaluate(urls=>urls.some(u=>window.__race.revoked.includes(u)),current))throw Error('new preview resource incorrectly released');
  await input.setInputFiles({name:'many.mp4',mimeType:'video/mp4',buffer:await fixture('many-keyframes-h264.mp4.b64')});
  await page.locator('.file-codec').waitFor();
- await selectOption(page,'分割方式','按视频时长');
+ await chooseSegment(page,'分割方式','按视频时长');
  await page.getByRole('spinbutton',{name:'每段时长（分钟）'}).fill('0.018');
  await page.getByRole('button',{name:/开始分割视频/}).click();
  await page.locator('.status-card.success').waitFor({timeout:120000});

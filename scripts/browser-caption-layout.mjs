@@ -4,7 +4,7 @@ import {selectOption,themeOption} from './select-option.mjs';
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:['--no-sandbox']});
 try{
  const page=await browser.newPage({viewport:{width:1440,height:900}});
- await page.goto(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/',{waitUntil:'networkidle'});
+ await page.goto((process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench',{waitUntil:'networkidle'});
  await page.getByRole('button',{name:'字幕工作台'}).click();
  const host=page.locator('.caption-react-host');
  await host.locator('[data-save=saved]').waitFor();

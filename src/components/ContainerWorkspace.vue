@@ -7,6 +7,7 @@ import {
 } from 'lucide-vue-next'
 import WorkbenchCheckbox from './WorkbenchCheckbox.vue'
 import WorkbenchSelect from './WorkbenchSelect.vue'
+import type {ToolChoice} from '../lib/tool-choice'
 import MediaEditWorkspace from './MediaEditWorkspace.vue'
 import type { ContainerInspection, ContainerTrack, ContainerOutput, ContainerAction, ContainerFormat } from '../lib/container-ops'
 import { scanContainerInWorker, runContainerInWorker } from '../lib/container-client'
@@ -15,6 +16,7 @@ import { baseName, friendlyError, humanBytes, humanTime } from '../lib/format'
 import { workspace } from '../core/workspace'
 
 const props = defineProps<{
+  choice?:ToolChoice
   initialFile?: File | null
   handoff?: { file: File; subtitle: File } | null
 }>()
@@ -42,13 +44,42 @@ let scanController: AbortController | null = null
 let taskController: AbortController | null = null
 let revision = 0
 
+const editOnly=computed(()=>props.choice?.id==='trim'||props.choice?.id==='merge')
+const attached=computed(()=>action.value==='package'&&!!(subtitle.value||additionalSubtitles.value.length))
+const editorBusy=ref(false)
+const editor=ref<InstanceType<typeof MediaEditWorkspace>>()
 const working = computed(() => stage.value === 'running' || stage.value === 'scanning')
 const canRun = computed(() =>
-  !!media.value && !!report.value && !working.value && !!selectedIds.value.length &&
+  !!media.value && !!report.value && !working.value && !editorBusy.value && !!selectedIds.value.length &&
   confirmed.value && supportsFolderWrite() &&
-  (action.value !== 'package' || format.value !== 'mp4' || (!subtitle.value&&!additionalSubtitles.value.length)),
+  (!attached.value||format.value==='mkv') && (props.choice?.id!=='mux'||attached.value),
 )
-watch(working, value => emit('busy', value))
+watch(()=>working.value||editorBusy.value,value=>emit('busy',value))
+function selectTracks(result:ContainerInspection) {
+  const tool=props.choice?.id
+  selectedIds.value=result.tracks.filter(t=>{
+    if(!t.selectable)return false
+    if(tool==='audio')return t.kind==='audio'
+    if(tool==='subtitle')return t.kind==='subtitle'
+    if(tool==='mute')return t.kind==='video'
+    return t.kind!=='subtitle'
+  }).map(t=>t.id)
+}
+watch(()=>props.choice,choice=>{
+  if(!choice||working.value||editorBusy.value)return
+  const tool=choice.id
+  if(tool==='trim'||tool==='merge'){
+    editor.value?.selectTool(tool)
+    return
+  }
+  if(!['audio','subtitle','remux','mute','mux'].includes(tool))return
+  confirmed.value=false
+  action.value=tool==='audio'||tool==='subtitle'?'extract':'package'
+  if(tool==='mux')format.value='mkv'
+  error.value=''
+  if(!media.value&&props.initialFile&&!props.handoff)void loadFile(props.initialFile)
+  if(report.value)selectTracks(report.value)
+},{immediate:true,flush:'post'})
 
 function cleanup() {
   scanController?.abort()
@@ -79,7 +110,7 @@ async function loadFile(next: File | null) {
     workspace.cache(next,'container-info',result)
     if (revision !== currentRevision) return
     report.value = result
-    selectedIds.value = result.tracks.filter(t => t.selectable&&t.kind!=='subtitle').map(t => t.id)
+    selectTracks(result)
     stage.value = 'idle'
     statusMessage.value = `识别到 ${result.tracks.length} 条轨道`
   } catch (cause) {
@@ -111,9 +142,11 @@ function toggleTrack(track: ContainerTrack) {
   if (current.has(track.id)) current.delete(track.id)
   else current.add(track.id)
   selectedIds.value = [...current]
+  confirmed.value=false
 }
 function setAction(next: ContainerAction) {
   if (working.value) return
+  confirmed.value=false
   action.value = next
   if(next==='package')selectedIds.value=selectedIds.value.filter(id=>!id.startsWith('mkv:')&&!id.startsWith('mp4-handler:'))
   error.value = ''
@@ -129,9 +162,10 @@ async function pickFolder() {
   }
 }
 async function start() {
-  if (!media.value || !report.value || working.value || !selectedIds.value.length) return
+  if (!media.value || !report.value || working.value || editorBusy.value || !selectedIds.value.length) return
+  if(props.choice?.id==='mux'&&!attached.value){error.value='请先添加字幕。';return}
   if (!confirmed.value) { error.value = '请先确认不支持的字幕、附件及章节不会被保留。'; return }
-  if ((subtitle.value||additionalSubtitles.value.length) && (action.value !== 'package' || format.value !== 'mkv')) {
+  if (attached.value && format.value !== 'mkv') {
     error.value = '带字幕封装目前只能选择 MKV。'; return
   }
   if (!folder.value) {
@@ -157,8 +191,8 @@ async function start() {
       action: action.value,
       format: format.value,
       selectedIds: selectedTracks,
-      subtitle: subtitle.value,
-      subtitles:[...(subtitle.value?[{file:subtitle.value,language:language.value}]:[]),...additionalSubtitles.value.map(s=>({...s}))],
+      subtitle: attached.value?subtitle.value:null,
+      subtitles:attached.value?[...(subtitle.value?[{file:subtitle.value,language:language.value}]:[]),...additionalSubtitles.value.map(s=>({...s}))]:[],
       language: language.value,
       acknowledgeUnlisted: confirmed.value,
     }, controller.signal, {
@@ -178,8 +212,8 @@ async function start() {
           app: 'FrameSlice', action: action.value, input: current.name,
           sourceBytes: current.size, outputFormat: format.value,
           discardedUnsupportedTracksAcknowledged: confirmed.value,
-          subtitleSource: subtitle.value?.name || null,
-          additionalSubtitles:additionalSubtitles.value.map(s=>({name:s.file.name,language:s.language})),
+          subtitleSource: attached.value?subtitle.value?.name||null:null,
+          additionalSubtitles:attached.value?additionalSubtitles.value.map(s=>({name:s.file.name,language:s.language})):[],
           selectedTrackIds: selectedTracks,
           results: outputs.value,
         }, null, 2)], { type: 'application/json' }),
@@ -209,12 +243,17 @@ watch(() => props.handoff, async handoff => {
   statusMessage.value = '已接收字幕工作台的媒体和字幕，请确认轨道后封装。'
 }, { immediate: true })
 
-onMounted(() => { if (props.initialFile && !media.value) void loadFile(props.initialFile) })
+onMounted(() => {
+  const id=props.choice?.id
+  if(id==='trim'||id==='merge')editor.value?.selectTool(id)
+  else if(props.initialFile&&!media.value)void loadFile(props.initialFile)
+})
 onBeforeUnmount(() => cleanup())
 </script>
 
 <template>
   <div class="ct-workspace">
+    <div v-show="!editOnly" style="display:contents">
     <input ref="fileInput" type="file" accept=".mkv,.mp4,.mov,.m4v,.webm,.m4a,.mp3,.flac,.ogg,video/*,audio/*" hidden @change="onFileChange" />
     <input ref="subtitleInput" type="file" accept=".srt,.vtt" hidden @change="onSubtitleChange"/>
     <div class="ct-top-line">
@@ -239,6 +278,8 @@ onBeforeUnmount(() => cleanup())
     <div v-if="report" class="ct-main">
       <div class="ct-card">
         <div class="ct-section-heading"><strong>媒体轨道</strong><span>{{ selectedIds.length }} 条已选 · {{ report.tracks.length }} 条识别</span></div>
+        <p v-if="!selectedIds.length&&choice?.id==='subtitle'" class="ct-muted">请勾选可提取的文字字幕。若没有可用字幕轨，可尝试语音转字幕。</p>
+        <p v-if="!selectedIds.length&&choice?.id==='audio'" class="ct-muted">请勾选可提取的音轨。</p>
         <div class="ct-tracks">
           <button v-for="track in report.tracks" :key="track.id" type="button"
             class="ct-track" :class="{ selected: selectedIds.includes(track.id), disabled: !track.selectable }"
@@ -248,8 +289,8 @@ onBeforeUnmount(() => cleanup())
               <strong>{{ track.kind === 'video' ? '视频' : track.kind === 'audio' ? '音频' : '字幕 / 其他' }} · {{ track.codecLabel }}</strong>
               <small>{{ track.language || 'und' }} <template v-if="track.name">· {{ track.name }}</template> <template v-if="track.detail">· {{ track.detail }}</template></small>
             </span>
-            <span v-if="track.selectable" class="ct-checkbox"><Check v-if="selectedIds.includes(track.id)" :size="14"/></span>
-            <span v-else class="ct-unavailable">暂不支持</span>
+            <span v-if="track.selectable && (track.kind!=='subtitle'||action==='extract')" class="ct-checkbox"><Check v-if="selectedIds.includes(track.id)" :size="14"/></span>
+            <span v-else class="ct-unavailable">{{track.selectable?'仅可提取':'暂不支持'}}</span>
           </button>
         </div>
       </div>
@@ -275,7 +316,7 @@ onBeforeUnmount(() => cleanup())
             <button v-if="subtitle" type="button" class="ct-icon-btn" aria-label="移除外挂字幕" :disabled="working" @click="subtitle=null"><X :size="16"/></button>
           </div>
         </div>
-        <div v-if="action==='package'&&format==='mkv'" class="ct-option-row"><button type="button" class="secondary-button" :disabled="working||additionalSubtitles.length>=7" @click="addSubtitles">添加更多字幕轨</button></div><div v-for="(sub,i) in additionalSubtitles" :key="i" class="ct-file-note">{{sub.file.name}} <input v-model="sub.language" maxlength="3" :disabled="working" aria-label="附加字幕语言代码"/><button type="button" :disabled="working" class="secondary-button" @click="additionalSubtitles.splice(i,1)">移除</button></div>
+        <div v-if="action==='package'&&format==='mkv'" class="ct-option-row"><button type="button" class="secondary-button" :disabled="working||additionalSubtitles.length>=7" @click="addSubtitles">添加更多字幕轨</button></div><div v-for="(sub,i) in additionalSubtitles" v-show="action==='package'" :key="i" class="ct-file-note">{{sub.file.name}} <input v-model="sub.language" maxlength="3" :disabled="working" aria-label="附加字幕语言代码"/><button type="button" :disabled="working" class="secondary-button" @click="additionalSubtitles.splice(i,1)">移除</button></div>
         <div v-if="subtitle && action==='package'" class="ct-file-note">{{ subtitle.name }} · {{ humanBytes(subtitle.size) }} <span>语言代码：<input v-model="language" :disabled="working" maxlength="3" aria-label="字幕 ISO 639 语言代码"/></span></div>
         <div class="ct-warning">
           <AlertTriangle :size="17"/><div><strong>轨道保留范围</strong>
@@ -305,7 +346,8 @@ onBeforeUnmount(() => cleanup())
       <div v-for="out in outputs" :key="out.filename" class="ct-output"><CheckCircle2 :size="17"/><strong>{{ out.filename }}</strong><span>{{ humanBytes(out.bytes) }} · {{ out.subtitleTrackAdded ? '字幕轨已写入' : '轨道已校验' }}</span></div>
     </div>
     <div v-if="error" class="ct-error" role="alert"><AlertTriangle :size="16"/>{{ error }}</div>
-    <MediaEditWorkspace/>
+    </div>
+    <MediaEditWorkspace v-show="editOnly||!choice" ref="editor" @busy="editorBusy=$event"/>
     <div class="ct-footer"><ShieldCheck :size="14"/>本地处理，不上传视频；已输出文件会重新检查轨道数量、编码与时长。</div>
   </div>
 </template>

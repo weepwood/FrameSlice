@@ -6,7 +6,7 @@ import {keepWindowChunk,MonoResampler,PeakCollector,WindowCollector,type AudioWi
 import {localOrtPaths} from '../lib/ort-runtime';
 
 export type Device='auto'|'webgpu'|'wasm';
-export type WorkerRequest={type:'transcribe'|'waveform';jobId:number;file:File;model:string;language:string|null;device:Device};
+export type WorkerRequest={type:'transcribe'|'waveform';jobId:number;file:File;audioId?:string;model:string;language:string|null;device:Device};
 export type WorkerResponse=
  | {type:'loading';jobId:number;progress:number;loaded:number;total:number}
  | {type:'ready';jobId:number;device:'webgpu'|'wasm'}
@@ -72,7 +72,7 @@ async function execute(req:WorkerRequest){
  const started=performance.now();
  const input=new Input({source:new BlobSource(req.file),formats:ALL_FORMATS});
  try{
-   const track=await input.getPrimaryAudioTrack();
+   const track=req.audioId?(await input.getAudioTracks()).find(t=>'audio:'+t.id===req.audioId):await input.getPrimaryAudioTrack();
    if(!track)throw Error('视频中未找到音轨，无法进行语音识别。');
    if(!await track.canDecode())throw Error('当前浏览器无法解码该音轨。建议使用最新版 Chrome/Edge，或先转成 AAC/MP3/Opus。');
    const duration=await track.computeDuration();

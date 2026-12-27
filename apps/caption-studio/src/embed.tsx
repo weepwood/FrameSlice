@@ -16,3 +16,7 @@ export function mountCaptionWorkspace(container: HTMLElement): () => void {
   )
   return () => root.unmount()
 }
+
+export function createTranscriptionWorker(){
+  return new Worker(new URL('./workers/transcribe.worker.ts',import.meta.url),{type:'module'})
+}

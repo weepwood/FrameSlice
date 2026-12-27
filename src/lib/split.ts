@@ -7,7 +7,8 @@ import {
   Output,
   StreamTarget,
 } from 'mediabunny'
-import { baseName, checkCanceled } from './format'
+import { makeNamer, splitPattern, uniqueNames, inspectDirectory, requireVacant } from './output-names'
+import { checkCanceled } from './format'
 import { planGroups, planGroupsByDuration,planManualGroups,selectGopRange } from './planning.mjs'
 import { emptyCoverage, addCoverage, sumCoverage, assertCoverage, assertGopOrder, isLeadingAacPreroll, safeGopGroups } from './coverage.mjs'
 import type { ResumeJournal } from '../core/resume'
@@ -47,6 +48,7 @@ export interface SplitResult {
 }
 
 export interface SplitOptions {
+  naming?: string
   file: File
   maxBytes: number
   maxSeconds?: number
@@ -150,6 +152,7 @@ export async function splitVideo(options: SplitOptions): Promise<SplitResult[]> 
     const originalGroups=groups;groups=safeGopGroups(groups)
     const safeTimes=new Set(groups.map(g=>g.time)),unsafeTimes=new Set(originalGroups.filter(g=>!safeTimes.has(g.time)).map(g=>g.time))
     if(options.manualCuts?.some(t=>unsafeTimes.has(t))||options.range&&(unsafeTimes.has(options.range.start)||unsafeTimes.has(options.range.end)))throw Error('所选关键帧存在跨 GOP 前置画面（开放 GOP），无法独立无损切割，请选择其他边界')
+    const range=options.range?selectGopRange(groups,duration,options.range.start,options.range.end):null
     const excludedPreroll=emptyCoverage()
     // Add audio payload sizes to the GOP containing the corresponding presentation time.
     if (audioSink) {
@@ -161,6 +164,9 @@ export async function splitVideo(options: SplitOptions): Promise<SplitResult[]> 
         if (!Number.isSafeInteger(packet.byteLength) || packet.byteLength < 0) {
           throw new Error('音频媒体包的字节大小无效。')
         }
+        // An explicit trim excludes packets outside its half-open presentation interval.
+        // A full split must still account for every original packet.
+        if(options.range && (packet.timestamp<options.range.start || packet.timestamp>=options.range.end))continue
         if(excludedPreroll.packets===0&&isLeadingAacPreroll(audioCodec,packet,groups[0].time)){
           addCoverage(excludedPreroll,packet);continue
         }
@@ -172,7 +178,6 @@ export async function splitVideo(options: SplitOptions): Promise<SplitResult[]> 
         group.bytes += packet.byteLength
       }
     }
-    const range=options.range?selectGopRange(groups,duration,options.range.start,options.range.end):null
     const packed = range?[range.groups]:options.manualCuts?.length ? planManualGroups(groups,options.manualCuts) : maxSeconds === undefined
       ? planGroups(groups, maxBytes)
       : planGroupsByDuration(groups, duration, maxSeconds)
@@ -186,6 +191,17 @@ export async function splitVideo(options: SplitOptions): Promise<SplitResult[]> 
     options.onPlan?.(segments.map((s,i)=>({start:s.start.time,end:s.end?.time??duration,estimatedBytes:s.estimatedBytes,videoPackets:s.video.packets,audioPackets:s.audio.packets,...(i===0&&(!range||range.groups[0]===groups[0])&&excludedPreroll.packets?{excludedPreroll}: {})})))
     if (options.planOnly) return []
     if (!folder) throw Error('必须选择输出目录。')
+    const nameFor = makeNamer(file.name, options.naming ?? splitPattern, 'mp4')
+    const names = uniqueNames(segments.map((seg,i)=>nameFor(seg.start.time,i)))
+    await inspectDirectory(folder,names,!!options.resume,signal)
+    const verified = new Map<string,Awaited<ReturnType<ResumeJournal["previous"]>>>()
+    if (options.resume) {
+      for (const name of names) {
+        checkCanceled(signal)
+        const previous = await options.resume.previous(name)
+        if (previous) verified.set(name,previous)
+      }
+    }
     report(0.12, `已找到 ${segments.length} 个片段；开始无损封装…`, true)
 
     for (let i = 0; i < segments.length; i++) {
@@ -193,13 +209,14 @@ export async function splitVideo(options: SplitOptions): Promise<SplitResult[]> 
       const seg = segments[i]
       const startTime = seg.start.time
       const endTime = seg.end?.time ?? duration
-      const filename = `${baseName(file.name)}_part_${String(i + 1).padStart(3, '0')}.mp4`
-      const previous=await options.resume?.previous(filename)
+      const filename = names[i]
+      const previous = verified.get(filename)
       if(previous){
         const part=previous.part
         if(!part||part.start!==startTime||part.end!==endTime||part.verification.level!==verificationLevel||!part.verification.passed||part.verification.videoPackets!==seg.video.packets||part.verification.audioPackets!==(audio?seg.audio.packets:null))throw Error('历史片段与当前规划不一致：'+filename)
         results.push(part);onSegment(part);report(.12+.88*(i+1)/segments.length,'已验证并跳过历史片段 '+filename,true);continue
       }
+      await requireVacant(folder,filename,signal)
       options.onFileStart?.(filename)
       const fileHandle = await folder.getFileHandle(filename, { create: true })
       let writable: FileSystemWritableFileStream
@@ -216,7 +233,7 @@ export async function splitVideo(options: SplitOptions): Promise<SplitResult[]> 
       const videoSource = new EncodedVideoPacketSource(videoCodec)
       output.addVideoTrack(videoSource, { rotation: await video.getRotation() })
       const audioSource = audioCodec ? new EncodedAudioPacketSource(audioCodec) : null
-      if (audioSource) output.addAudioTrack(audioSource)
+      if (audioSource && audio) output.addAudioTrack(audioSource,{languageCode:await audio.getLanguageCode()||'und',name:await audio.getName()||''})
       const videoTime: TrackTimeline = { start: Infinity, end: -Infinity, maxPacketDuration: 0 }
       const audioTime: TrackTimeline = { start: Infinity, end: -Infinity, maxPacketDuration: 0 }
       const copiedVideo=emptyCoverage(),copiedAudio=emptyCoverage()
@@ -267,9 +284,10 @@ export async function splitVideo(options: SplitOptions): Promise<SplitResult[]> 
             await yieldForCancellation(++audioPacketsProcessed, signal)
             if (packet.timestamp >= endTime) break
             if (packet.timestamp < startTime) continue
+            const packetDuration=options.range?Math.min(packet.duration,endTime-packet.timestamp):packet.duration
             const shifted = new EncodedPacket(
               packet.data, packet.type, packet.timestamp - startTime,
-              packet.duration, packet.sequenceNumber, packet.byteLength, packet.sideData,
+              packetDuration, packet.sequenceNumber, packet.byteLength, packet.sideData,
             )
             await audioSource.add(shifted, first ? { decoderConfig: audioConfig } : undefined)
             includePacketTime(audioTime, shifted)

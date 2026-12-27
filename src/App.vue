@@ -2,19 +2,27 @@
 import {playerShortcut} from './player/shortcuts'
 import {loadMediaPlayer} from './player/load'
 import {restorePlayback,savePlayback} from './player/preferences'
+import HistoryClear from './components/HistoryClear.vue'
+import WorkbenchChoice from './components/WorkbenchChoice.vue'
+import { inspectDirectory, requireVacant, makeNamer, splitPattern, framePattern, frameExtension, uniqueNames, sampleNames } from './lib/output-names'
+import OutputPresets from './components/OutputPresets.vue'
+import type {OutputSettings} from './lib/output-presets'
+import WorkspaceNav from './components/WorkspaceNav.vue'
+import ImportSurface from './components/ImportSurface.vue'
 import WorkspaceHeader from './components/WorkspaceHeader.vue'
 import SidebarStatus from './components/SidebarStatus.vue'
 import JobStatus from './components/JobStatus.vue'
 import { ChevronDown, ListChecks, FileVideo } from 'lucide-vue-next'
 import WorkbenchNumber from "./components/WorkbenchNumber.vue"
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { exportCheck, readAccess, type Access, type CheckTarget } from './lib/export-check'
+import { defineAsyncComponent, computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   ArrowDownToLine, ArrowRight, BadgeCheck, Check, CircleHelp, Clock3,
   Subtitles, PackageOpen, Folder, FolderOpen, Image as ImageIcon, Info, Layers2,
   PauseCircle, Play, RotateCcw, Scissors, ShieldCheck, SlidersHorizontal,
-  Upload, X, AlertTriangle, Film, PanelRight,
+  X, AlertTriangle, Film, PanelRight,
 } from 'lucide-vue-next'
-import { humanBytes, humanTime, plannedFrameCount, friendlyError, baseName, sizeToBytes, minSplitSize, isValidSplitSize } from './lib/format'
+import { humanBytes, humanTime, plannedFrameCount, friendlyError, baseName, sizeToBytes, minSplitSize } from './lib/format'
 import type { VideoInfo } from './lib/media'
 import type { FramePreview, FrameSnapshot, FrameFormat, FrameWidth, FrameStrategy } from './lib/frames'
 import type { SplitResult, SplitPlanEntry } from './lib/split'
@@ -27,7 +35,7 @@ import { createExportManifest } from './lib/manifest.mjs'
 import { createStoryboard } from './lib/storyboard'
 import CaptionWorkspace from './components/CaptionWorkspace.vue'
 import {readResetResult} from './lib/reset-storage'
-import ContainerWorkspace from './components/ContainerWorkspace.vue'
+const ContainerWorkspace=defineAsyncComponent(()=>import('./components/ContainerWorkspace.vue'))
 import MediaTimeline from './components/MediaTimeline.vue'
 import {SplitterGroup,SplitterPanel,SplitterResizeHandle,SliderRoot,SliderTrack,SliderRange,SliderThumb,CollapsibleRoot,CollapsibleTrigger,CollapsibleContent} from 'reka-ui'
 import MediaResourceLibrary from './components/MediaResourceLibrary.vue'
@@ -47,6 +55,36 @@ import { loadBatch } from './core/batch-journal'
 import {nearestKey} from './lib/timeline-index.mjs'
 import { sampleFingerprint } from './core/source-identity'
 
+import {toolDestination,type ToolChoice} from './lib/tool-choice'
+const Toolbox=defineAsyncComponent(()=>import('./components/Toolbox.vue'))
+const toolsOpen=ref(location.hash==='#tools')
+const toolChoice=ref<ToolChoice>()
+const toolsBlocked=computed(()=>loading.value||analyzing.value||planning.value||choosingFolder.value||containerBusy.value||status.value==='running')
+function closeTools(){
+  toolsOpen.value=false
+  if(location.hash==='#tools')history.replaceState(null,'',location.pathname+location.search)
+  nextTick(()=>document.querySelector<HTMLButtonElement>('.fs-open-tools')?.focus())
+}
+function syncTools(){toolsOpen.value=location.hash==='#tools'}
+onMounted(()=>window.addEventListener('hashchange',syncTools))
+onBeforeUnmount(()=>window.removeEventListener('hashchange',syncTools))
+function chooseTool(choice:ToolChoice){
+  if(toolsBlocked.value)return
+  const target=toolDestination(choice.id)
+  closeTools()
+  navigateWorkspace(target==='container'?'split':target)
+  if(target==='split'||target==='container')changeVideoTool(target)
+  if(target==='frames'&&!resumeSession.value&&!resumeEnabled.value){
+    if(choice.id==='smart')frameStrategy.value='sharpest'
+    if(choice.id==='frames')frameStrategy.value='interval'
+  }
+  toolChoice.value=choice.id==='smart'&&(resumeSession.value||resumeEnabled.value)?{...choice,hint:'续作任务已保留当前策略。关闭续作或新建任务后再选择智能抽帧。'}:choice
+  nextTick(()=>{
+    const selector=choice.id==='keys'?'.fs-analysis':choice.id==='smart'?'#export-strategy':'.fs-workspace-header'
+    document.querySelector(selector)?.scrollIntoView({block:'nearest'})
+  })
+}
+const ExportCheck=defineAsyncComponent(()=>import('./components/ExportCheck.vue'))
 type Mode = 'split' | 'frames' | 'captions'
 type Status = 'idle' | 'running' | 'done' | 'error' | 'canceled'
 
@@ -89,6 +127,7 @@ const status = ref<Status>('idle')
 const progress = ref(0)
 const progressLabel = ref('')
 const errorText = ref('')
+const choosingFolder = ref(false)
 const outputFolder = ref<FileSystemDirectoryHandle | null>(null)
 const selectedFolderName = ref('')
 const lastJobFolder = ref('')
@@ -172,6 +211,42 @@ const imageFormat = ref<FrameFormat>('image/jpeg')
 const imageWidth = ref<FrameWidth>(1920)
 const jpegQuality = ref(0.9)
 
+const outputSettings=computed<OutputSettings>(()=>mode.value==='frames'?{
+  mode:'frames', strategy:frameStrategy.value, interval:interval.value, format:imageFormat.value,
+  width:imageWidth.value, quality:jpegQuality.value, deduplicate:deduplicate.value,
+  candidates:candidateCount.value, sharpness:minSharpness.value, threshold:sceneThreshold.value,
+}:{
+  mode:'split',strategy:splitStrategy.value,size:size.value,unit:sizeUnit.value,
+  minutes:splitMinutes.value,verification:verificationLevel.value,
+})
+const presetLock=computed(()=>{
+  if(status.value==='running'||loading.value||choosingFolder.value||planning.value)return '请等待当前操作结束。'
+  if(resumeSession.value)return '当前已关联续作任务，不能变更预设。'
+  if(mode.value==='split'&&manualCuts.value.length)return '请先清除手动切点，再使用分割预设。'
+  return ''
+})
+function applyOutputSettings(p:OutputSettings){
+  if(presetLock.value||p.mode!==mode.value)return
+  if(p.mode==='split'){
+    splitStrategy.value=p.strategy
+    size.value=p.size
+    sizeUnit.value=p.unit
+    splitMinutes.value=p.minutes
+    verificationLevel.value=p.verification
+    planError.value=''
+  }else{
+    frameStrategy.value=p.strategy
+    interval.value=p.interval
+    imageFormat.value=p.format
+    imageWidth.value=p.width
+    jpegQuality.value=p.quality
+    deduplicate.value=p.deduplicate
+    candidateCount.value=p.candidates
+    minSharpness.value=p.sharpness
+    sceneThreshold.value=p.threshold
+  }
+}
+
 const targetBytes = computed(() => sizeToBytes(size.value, sizeUnit.value))
 const currentPlanKey=computed(()=>JSON.stringify([file.value?.name,file.value?.size,file.value?.lastModified,splitStrategy.value,targetBytes.value,splitMinutes.value,manualCuts.value]))
 const visiblePlan=computed(()=>planKey.value===currentPlanKey.value?splitPlan.value:[])
@@ -189,13 +264,102 @@ const estimatedParts = computed(() => {
 const estimatedFrames = computed(() => info.value ? plannedFrameCount(info.value.duration, interval.value, frameStart.value, frameEnd.value) : 0)
 const fileReadable = computed(() => supportsFolderWrite())
 const outputAvailable=computed(()=>fileReadable.value||!!outputFolder.value||!!resumeSession.value)
-const outputLimit=computed(()=>{
-  if(outputAvailable.value)return ''
-  if(mode.value==='split')return '当前浏览器不支持选择本地输出目录，无损分割需要桌面 Chrome / Edge。仍可查看媒体信息和分割规划。'
-  if(estimatedFrames.value>30)return '当前浏览器不支持选择本地输出目录；请缩短区间或增加间隔，使抽帧数量不超过 30 张。'
-  return ''
+const canPreviewFrames = computed(() => mode.value==='frames' && !!info.value && fileReadable.value &&
+  !outputFolder.value && !resumeSession.value && !resumeEnabled.value && estimatedFrames.value>0 && estimatedFrames.value<=30)
+const splitNaming=ref(splitPattern)
+const frameNaming=ref(framePattern)
+const naming=computed({
+  get:()=>mode.value==='split'?splitNaming.value:frameNaming.value,
+  set:(value:string)=>{if(mode.value==='split')splitNaming.value=value;else frameNaming.value=value},
 })
-const canRun = computed(() => Boolean(file.value && info.value && !loading.value && !analyzing.value && !planning.value && status.value !== 'running' && !outputLimit.value))
+const defaultNaming=computed(()=>mode.value==='split'?splitPattern:framePattern)
+const namePreview=computed(()=>{
+  if(!file.value || !info.value) return {names:[],note:'',error:''}
+  try {
+    const split=mode.value==='split'
+    const render=makeNamer(file.value.name,naming.value,split?'mp4':frameExtension(imageFormat.value))
+    let note=''
+    let names:string[]
+    if(split && !visiblePlan.value.length){
+      note='首段示例。预览分割计划后可查看实际片段名。'
+      names=[render(0,0)]
+      if(estimatedParts.value>1 && !/\{(time|0{0,7}1)\}/.test(naming.value))
+        throw Error('预计有多个片段，请加入 {001} 或 {time}。')
+    }else if(split){
+      names=visiblePlan.value.map((p,i)=>render(p.start,i))
+    }else{
+      if(frameStrategy.value==='keyframes'){
+        note='关键帧示例，实际时间和数量由视频索引决定。'
+        names=[render(frameStart.value,0)]
+      }else{
+        names=Array.from({length:estimatedFrames.value},(_,i)=>render(frameStart.value+i*interval.value,i))
+        if(frameStrategy.value!=='interval'||deduplicate.value)note='按候选时间预览，实际时间或数量可能变化，序号保留原位置。'
+      }
+    }
+    return {names:sampleNames(uniqueNames(names)),note,error:''}
+  }catch(e){return {names:[],note:'',error:friendlyError(e)}}
+})
+// Keep only byte counters. Reuse samples across range edits, never across codecs or sizes.
+const sampleKey=computed(()=>JSON.stringify([imageWidth.value,imageFormat.value,jpegQuality.value]))
+const sampleStats=ref({key:'',bytes:0,count:0})
+const sampleAverage=computed(()=>{
+  const sample=sampleStats.value
+  return sample.count&&sample.key===sampleKey.value?sample.bytes/sample.count:0
+})
+const destination=computed(()=>resumeSession.value?.folder??outputFolder.value)
+const access=ref<Access>('unknown')
+let accessRevision=0
+async function refreshAccess(){
+  const current=++accessRevision,folder=destination.value
+  if(!folder){access.value='unknown';return}
+  access.value='checking'
+  const state=await readAccess(folder)
+  if(current===accessRevision)access.value=state
+}
+watch(destination,refreshAccess,{flush:'sync'})
+onMounted(()=>window.addEventListener('focus',refreshAccess))
+onBeforeUnmount(()=>window.removeEventListener('focus',refreshAccess))
+watch(currentPlanKey,()=>{planError.value=''})
+const folderLabel=computed(()=>destination.value?.name || (destination.value?'已选目录':''))
+const reportCheck=computed(()=>info.value && exportCheck({
+  media:info.value,split:mode.value==='split',targetBytes:targetBytes.value,
+  minutes:splitStrategy.value==='duration'?splitMinutes.value:null,parts:estimatedParts.value,
+  plannedBytes:visiblePlan.value.length?visiblePlan.value.reduce((sum,p)=>sum+p.estimatedBytes,0):null,
+  frameCount:estimatedFrames.value,start:frameStart.value,end:frameEnd.value,interval:interval.value,
+  width:imageWidth.value,strategy:frameStrategy.value,deduplicate:deduplicate.value,
+  resume:resumeEnabled.value||!!resumeSession.value,access:access.value,folder:folderLabel.value,
+  picker:fileReadable.value,canvas:typeof OffscreenCanvas!=='undefined',locks:!!navigator.locks,
+  nameError:namePreview.value.error,planError:planError.value,
+}))
+const busyCheck=computed(()=>choosingFolder.value?'正在确认目录':analyzing.value?'正在分析视频':planning.value?'正在规划分割':status.value==='running'?'正在处理':'')
+const canRun=computed(()=>!!file.value && !!reportCheck.value && !reportCheck.value.issues.length && !loading.value && !busyCheck.value)
+async function confirmAccess(){
+  const folder=destination.value
+  if(!folder||choosingFolder.value)return false
+  choosingFolder.value=true
+  try{
+    await authorizeResumeFolder(folder)
+    if(folder!==destination.value)return false
+    errorText.value=''
+    return true
+  }catch(e){errorText.value=friendlyError(e);return false}
+  finally{await refreshAccess();choosingFolder.value=false}
+}
+async function jumpCheck(target:CheckTarget|'check'){
+  if(['split','interval','range','strategy','width','folder'].includes(target)&&wideLayout.value&&!inspectorOpen.value){
+    inspectorOpen.value=true
+    await nextTick()
+  }
+  if(target==='folder' && resumeSession.value)target='resume'
+  const node=document.getElementById(target==='check'?'export-check':'export-'+target)
+  if(!node)return
+  if(node instanceof HTMLDetailsElement)node.open=true
+  const control=target==='check'||target==='source'?null:node.querySelector<HTMLElement>('input:not(:disabled),button:not(:disabled),[role=spinbutton]')
+  if(!control)node.tabIndex=-1
+  const focusTarget=control??node
+  focusTarget.focus({preventScroll:true})
+  node.scrollIntoView({block:'center'})
+}
 const progressPercent = computed(() => Math.round(progress.value * 100))
 
 let parseRevision = 0
@@ -310,6 +474,7 @@ function resetOutput() {
   parts.value = []
   frames.value.forEach((item) => URL.revokeObjectURL(item.url))
   frames.value = []
+  sampleStats.value={key:'',bytes:0,count:0}
   finishedFrames.value = 0
   missedFrames.value=[];filteredCount.value=0
   jobElapsedMs.value = 0
@@ -345,6 +510,8 @@ function acceptSubtitleHandoff(event: Event) {
   const data = (event as CustomEvent<{ file: File; subtitle: File }>).detail
   if (!data || !(data.file instanceof File) || !(data.subtitle instanceof File) ||
     status.value === 'running' || containerBusy.value) return
+  toolChoice.value=undefined
+  showJobs.value=false
   subtitleHandoff.value = { file: data.file, subtitle: data.subtitle }
   containerVisited.value = true
   videoTool.value = 'container'
@@ -355,8 +522,21 @@ onMounted(() => window.addEventListener('frameslice:subtitle-package', acceptSub
 function changeVideoTool(next: 'split' | 'container') {
   if (containerBusy.value || status.value === 'running' || videoTool.value === next) return
   if (next === 'container') containerVisited.value = true
+  toolChoice.value=undefined
   videoTool.value = next
 }
+function navigateWorkspace(next: Mode | 'jobs') {
+  toolChoice.value=undefined
+  if (next === 'jobs') {
+    jobsVisited.value = showJobs.value = true
+  } else if (next === mode.value) {
+    showJobs.value = false
+  } else if (status.value !== 'running' && !containerBusy.value) {
+    showJobs.value = false
+    changeMode(next)
+  }
+}
+
 function changeMode(next: Mode) {
   if (status.value === 'running' || containerBusy.value || next === mode.value) return
   if (next === 'captions') captionVisited.value = true
@@ -367,6 +547,7 @@ function changeMode(next: Mode) {
   }
   // Switching between video tools resets the prior tool's result, but entering
   // and leaving the subtitle editor must not destroy either workspace's state.
+  toolChoice.value=undefined
   if (mode.value !== 'captions' && next !== 'captions') {
     resetOutput()
     errorText.value = ''
@@ -374,13 +555,21 @@ function changeMode(next: Mode) {
   mode.value = next
 }
 async function pickFolder() {
+  if (choosingFolder.value || status.value==='running') return false
+  choosingFolder.value = true
+  const source=file.value, tool=mode.value
   try {
     const folder = await chooseFolder()
+    if(source!==file.value || tool!==mode.value || resumeSession.value) return false
     outputFolder.value = folder
-    selectedFolderName.value = folder.name
+    selectedFolderName.value = folder.name || '已选目录'
     errorText.value = ''
+    return true
   } catch (error) {
     if (!(error instanceof DOMException && error.name === 'AbortError')) errorText.value = friendlyError(error)
+    return false
+  } finally {
+    choosingFolder.value = false
   }
 }
 function addPreview(snapshot: FrameSnapshot) {
@@ -389,6 +578,8 @@ function addPreview(snapshot: FrameSnapshot) {
     url: URL.createObjectURL(snapshot.blob),
     blob: outputFolder.value ? undefined : snapshot.blob,
   }
+  sampleStats.value.bytes+=snapshot.blob.size
+  sampleStats.value.count++
   frames.value.push(preview)
   const max = outputFolder.value||resumeSession.value ? 16 : 30
   while (frames.value.length > max) {
@@ -400,7 +591,7 @@ async function previewSplitPlan(){
   if(!file.value||!info.value||planning.value||status.value==='running')return
   const target=file.value,key=currentPlanKey.value,controller=new AbortController();planAbort=controller;planning.value=true;planError.value=''
   try{await workspace.run('analyze',target,controller.signal,ctx=>runWorkerJob({mode:'split',file:target,folder:null,planOnly:true,maxBytes:targetBytes.value,manualCuts:manualCuts.value.length?[...manualCuts.value]:undefined,maxSeconds:splitStrategy.value==='duration'?splitMinutes.value*60:undefined,verificationLevel:verificationLevel.value},controller.signal,{onProgress:(p,l)=>ctx.progress(p,l),onSegment:()=>{},onPreview:()=>{},onPlan:entries=>{if(!controller.signal.aborted&&file.value===target&&key===currentPlanKey.value){splitPlan.value=entries;planKey.value=key}}}))}
-  catch(e){if(!controller.signal.aborted)planError.value=friendlyError(e)}finally{if(planAbort===controller){planning.value=false;planAbort=null}}
+  catch(e){if(!controller.signal.aborted&&key===currentPlanKey.value&&file.value===target)planError.value=friendlyError(e)}finally{if(planAbort===controller){planning.value=false;planAbort=null}}
 }
 function requestRetry(job:MediaJob){
   if(status.value==='running'||containerBusy.value||!job.retry)return
@@ -416,6 +607,7 @@ async function relinkRetry(event:Event){
     changeMode(params.mode);if(params.mode==='split')changeVideoTool('split')
     await loadFile(selected)
     if(file.value!==selected||!info.value)throw Error('源媒体读取失败')
+    naming.value=params.naming??defaultNaming.value
     if(params.mode==='split'){
       splitStrategy.value=params.maxSeconds===undefined?'size':'duration';sizeUnit.value='GB';size.value=params.maxBytes/1e9;splitMinutes.value=(params.maxSeconds??600)/60;verificationLevel.value=params.verificationLevel;manualCuts.value=params.manualCuts??[]
     }else{interval.value=params.interval;frameStart.value=params.startTime;frameEnd.value=params.endTime;imageFormat.value=params.format;imageWidth.value=params.width;jpegQuality.value=params.quality;frameStrategy.value=params.strategy??'interval';deduplicate.value=!!params.deduplicate;candidateCount.value=params.candidates??3;minSharpness.value=params.minSharpness??0;sceneThreshold.value=params.sceneThreshold??.24}
@@ -432,49 +624,22 @@ async function clearJobHistory(){
   try{for(let i=0;i<ids.length;i+=50)await forgetResumeSessions(ids.slice(i,i+50))}catch(e){errorText.value='历史未清理：'+friendlyError(e);return}
   workspace.clearHistory()
 }
-async function start() {
+async function start(previewOnly = false) {
+  if (!canRun.value || (previewOnly && !canPreviewFrames.value)) return
   if (!file.value || !info.value || planning.value || status.value === 'running') return
-  if(outputLimit.value){errorText.value=outputLimit.value;return}
-  if (mode.value === 'split' && splitStrategy.value === 'size' && !isValidSplitSize(size.value, sizeUnit.value)) {
-    errorText.value = '分割大小至少为 32 MB。'; return
+  const original=file.value,originalMode=mode.value
+  if(destination.value && !await confirmAccess())return
+  if (!previewOnly && !resumeSession.value && !outputFolder.value && supportsFolderWrite()) {
+    if (!await pickFolder() || !await confirmAccess()) return
   }
-  if (mode.value === 'split' && splitStrategy.value === 'duration' &&
-      (!Number.isFinite(splitMinutes.value) || splitMinutes.value < 0.01)) {
-    errorText.value = '分割时长必须有效，且至少为 0.5 秒。'; return
-  }
-  if (mode.value === 'frames' &&
-      (!Number.isFinite(interval.value) || interval.value < 0.1 ||
-       !Number.isFinite(frameStart.value) || !Number.isFinite(frameEnd.value) ||
-       frameStart.value < 0 || frameEnd.value <= frameStart.value ||
-       frameEnd.value > info.value.duration + 0.000001 || estimatedFrames.value === 0)) {
-    errorText.value = '截图区间或间隔无效，间隔至少 0.1 秒，且单次最多 10000 张。'; return
-  }
-  // The directory picker MUST be opened from this user gesture, before async processing.
-  if(mode.value==='frames'&&(frameStrategy.value!=='interval'||deduplicate.value)&&(resumeEnabled.value||resumeSession.value)){errorText.value='智能抽帧暂不支持断点续作，请关闭续作或使用定时抽帧';return}
-  if(resumeSession.value){try{await authorizeResumeFolder(resumeSession.value.folder)}catch(e){errorText.value=friendlyError(e);return}}
-  if (!resumeSession.value && !outputFolder.value && supportsFolderWrite()) {
-    try { await pickFolder() } catch { /* picker manages its own error */ }
-  }
-  if(resumeEnabled.value&&!outputFolder.value&&!resumeSession.value){errorText.value='断点续作需要已授权的本地输出目录。请选择目录或关闭续作。';return}
-  if (mode.value === 'split' && !outputFolder.value && !resumeSession.value) {
-    errorText.value = '大视频分割必须先选择输出文件夹。请使用桌面 Chrome / Edge。'; return
-  }
-  if (mode.value === 'frames' && !outputFolder.value && !resumeSession.value && estimatedFrames.value > 30) {
-    errorText.value = '此浏览器不支持直接保存文件夹，单次最多生成 30 张可单独下载的图片。'; return
-  }
-  if (mode.value === 'split' && info.value.videoTracks !== 1) {
-    errorText.value = '目前只支持单视频轨无损切割。'; return
-  }
-  if (mode.value === 'split' && info.value.audioTracks > 1) {
-    errorText.value = '目前最多支持一条音轨，避免导出时丢失其他音轨。'; return
-  }
-  // Avoid processing two expensive jobs in parallel with the analysis scan.
-  if (analyzing.value) { errorText.value = '请先完成或取消视频体检后再开始处理。'; return }
+  if(!canRun.value||file.value!==original||mode.value!==originalMode)return
+  if(!previewOnly && (mode.value==='split'||resumeEnabled.value||estimatedFrames.value>30)&&!destination.value)return
   const currentFile = file.value
   const currentInfo = info.value
   const controller = new AbortController()
   currentAbort.value = controller
   resetOutput()
+  sampleStats.value.key=sampleKey.value
   status.value = 'running'
   errorText.value = ''
   progressLabel.value = '准备处理…'
@@ -505,6 +670,11 @@ async function start() {
           strategy:frameStrategy.value,deduplicate:deduplicate.value,...(frameStrategy.value==='sharpest'?{candidates:candidateCount.value,minSharpness:minSharpness.value}:frameStrategy.value==='scene'?{sceneThreshold:sceneThreshold.value}:{}),
         }
     const retryParameters:RetryParameters=payload.mode==='split'?{mode:'split',maxBytes:payload.maxBytes,maxSeconds:payload.maxSeconds,manualCuts:payload.manualCuts,verificationLevel:payload.verificationLevel}:{mode:'frames',interval:payload.interval,startTime:payload.startTime,endTime:payload.endTime,format:payload.format,width:payload.width,quality:payload.quality,strategy:payload.strategy,deduplicate:payload.deduplicate,candidates:payload.candidates,minSharpness:payload.minSharpness,sceneThreshold:payload.sceneThreshold}
+    // Omit defaults so earlier journal configuration fingerprints remain valid.
+    if(naming.value!==defaultNaming.value){
+      payload.naming=naming.value
+      retryParameters.naming=naming.value
+    }
     const resumeId=resumeSession.value?.id
     if(resumeId)payload.resumeId=resumeId
     const fingerprint=await sampleFingerprint(currentFile)
@@ -544,8 +714,11 @@ async function start() {
     exportReportJson.value = JSON.stringify(report, null, 2)
     if (jobFolder) {
       try {
+        const reportSignal=new AbortController().signal
+        await inspectDirectory(jobFolder,['frameslice-report.json'],false,reportSignal)
+        await requireVacant(jobFolder,'frameslice-report.json',reportSignal)
         await saveBlob(jobFolder, 'frameslice-report.json',
-          new Blob([exportReportJson.value], { type: 'application/json' }), new AbortController().signal)
+          new Blob([exportReportJson.value], { type: 'application/json' }), reportSignal)
         reportNotice.value = '处理报告已保存到输出目录'
       } catch (error) {
         reportNotice.value = '自动保存报告失败，可以点击下方按钮下载：' + friendlyError(error)
@@ -615,23 +788,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <Toolbox v-if="toolsOpen" :busy="toolsBlocked" @choose="chooseTool" @close="closeTools"/>
   <SplitterGroup id="frameslice-workbench" direction="horizontal" auto-save-id="frameslice-workbench-v2" :keyboard-resize-by="1" class="app-shell fs-workbench fs-reka-workbench" :class="{ 'caption-active': mode === 'captions'&&!showJobs, 'jobs-active':showJobs, 'inspector-hidden':!inspectorOpen }" :style="{'--fs-left-width':leftWidth+'px','--fs-right-width':rightWidth+'px'}">
     <SplitterPanel id="frameslice-resources" :order="1" size-unit="px" :default-size="leftWidth" :min-size="190" :max-size="320" as="aside" class="sidebar">
-      <div class="identity">
-        <div class="mark"><span></span><span></span><span></span></div>
-        <div class="brand-lockup"><strong>FrameSlice</strong><small>本地媒体工具</small></div>
-      </div>
-      <div class="sidebar-label">工作空间</div>
-      <nav class="sidebar-nav" aria-label="工具导航">
-        <button type="button" class="nav-item" :class="{ active: !showJobs&&mode === 'split' }" :aria-current="!showJobs&&mode === 'split' ? 'page' : undefined" :disabled="status === 'running' || containerBusy" @click="showJobs=false;changeMode('split')">
-          <Scissors :size="18" stroke-width="1.9"/> <span>视频分割</span> 
-        </button>
-        <button type="button" class="nav-item" :class="{ active: !showJobs&&mode === 'frames' }" :aria-current="!showJobs&&mode === 'frames' ? 'page' : undefined" :disabled="status === 'running' || containerBusy" @click="showJobs=false;changeMode('frames')">
-          <ImageIcon :size="18" stroke-width="1.9"/> <span>定时抽帧</span> 
-        </button>
-        <button type="button" class="nav-item" :class="{ active: !showJobs&&mode === 'captions' }" :aria-current="!showJobs&&mode === 'captions' ? 'page' : undefined" :disabled="status === 'running' || containerBusy" @click="showJobs=false;changeMode('captions')"><Subtitles :size="18" stroke-width="1.9"/><span>字幕工作台</span></button>
-        <button type="button" class="nav-item" :class="{active:showJobs}" :aria-current="showJobs ? 'page' : undefined" @click="showJobs=true;jobsVisited=true"><Layers2 :size="18"/><span>任务中心</span></button>
-      </nav>
+      <WorkspaceNav :source="mode" :current="showJobs?'jobs':mode" :busy="status==='running'||containerBusy" :active-jobs="activeJobs"
+        @navigate="navigateWorkspace" @toolbox="toolsOpen=true"/>
       <div class="fs-sidebar-collections">
       <MediaResourceLibrary :assets="mediaLibrary" :current="file" :disabled="status==='running'||containerBusy" @import="importMedia" @select="loadFile" @remove="removeMedia"/>
       <CollapsibleRoot class="fs-job-history">
@@ -644,14 +805,14 @@ onBeforeUnmount(() => {
           <button v-if="job.retry && (job.retry.resumeId || ['failed','canceled','interrupted','partial'].includes(job.status))" type="button" class="fs-job-clear" @click="requestRetry(job)">重新关联并重试</button>
         </div>
         <p v-if="retryNotice" role="status">{{retryNotice}}</p>
-        <div v-if="recentJobs.length" class="fs-collection-actions"><button type="button" class="fs-job-clear" @click="showJobs=true;jobsVisited=true">查看全部</button><button type="button" class="fs-job-clear" @click="workspace.clearHistory()">清除已结束记录</button></div>
+        <div v-if="recentJobs.length" class="fs-collection-actions"><button type="button" class="fs-job-clear" @click="showJobs=true;jobsVisited=true">查看全部</button><HistoryClear :disabled="activeJobs===recentJobs.length" @confirm="workspace.clearHistory()"/></div>
       </CollapsibleContent></CollapsibleRoot>
       </div>
       <SidebarStatus v-model="theme" :version="version" @update:model-value="applyTheme"/>
     </SplitterPanel>
     <SplitterResizeHandle id="frameslice-resource-handle" class="fs-reka-handle" aria-label="调整资源栏宽度" :disabled="!wideLayout"/>
     <SplitterPanel id="frameslice-editor" :order="2" :min-size="30" as="main" class="workspace">
-      <WorkspaceHeader :title="pageDescriptor.title" :description="pageDescriptor.description" :icon="pageDescriptor.icon">
+      <WorkspaceHeader :title="(!showJobs && toolChoice?.title)||pageDescriptor.title" :description="(!showJobs && toolChoice?.hint)||pageDescriptor.description" :icon="pageDescriptor.icon">
         <WorkbenchButton v-if="wideLayout&&!showJobs&&mode!=='captions'&&!(mode==='split'&&videoTool==='container')" :label="inspectorOpen?'隐藏检查器':'显示检查器'" :aria-pressed="inspectorOpen" class="fs-inspector-toggle" @click="inspectorOpen=!inspectorOpen;saveLayout()"><PanelRight :size="16"/><span>检查器</span></WorkbenchButton><div ref="actionTarget" class="fs-primary-target"></div>
       </WorkspaceHeader>
       <JobCenter v-if="jobsVisited" v-show="showJobs" :jobs="recentJobs" :labels="jobLabels" :states="jobStates" @retry="job=>{showJobs=false;requestRetry(job)}" @clear="clearJobHistory"/>
@@ -665,17 +826,15 @@ onBeforeUnmount(() => {
           <button type="button" :class="{ active: videoTool === 'split' }" :aria-pressed="videoTool==='split'" :disabled="status === 'running' || containerBusy" @click="changeVideoTool('split')"><Scissors :size="15"/> 无损分割</button>
           <button type="button" :class="{ active: videoTool === 'container' }" :aria-pressed="videoTool==='container'" :disabled="status === 'running' || containerBusy" @click="changeVideoTool('container')"><PackageOpen :size="15"/> 轨道提取与封装</button>
         </div></div>
-        <ContainerWorkspace v-if="containerVisited" v-show="mode === 'split' && videoTool === 'container'" :initial-file="file" :handoff="subtitleHandoff" @busy="containerBusy = $event"/>
+        <ContainerWorkspace :choice="toolChoice" v-if="containerVisited" v-show="mode === 'split' && videoTool === 'container'" :initial-file="file" :handoff="subtitleHandoff" @busy="containerBusy = $event"/>
         <div v-show="mode !== 'split' || videoTool === 'split'">
         <input ref="fileInput" type="file" accept="video/*,.mp4,.m4v,.mov,.mkv,.webm" class="visually-hidden" @change="onInputChange" />
-        <section v-if="!file" class="drop-zone" :class="{ dragging }" tabindex="0" role="button" aria-label="选择视频文件" @click="selectFile" @keydown.enter="selectFile" @keydown.space.prevent="selectFile" @dragover="onDragOver" @dragleave="onDragLeave" @drop.prevent="onDrop">
-          <div class="drop-icon"><Upload :size="25" :stroke-width="1.6"/></div>
-          <strong>拖放视频文件</strong>
-          <p>MP4、MOV、MKV、WebM 等本地媒体</p>
-          <span class="drop-action">选择文件 <ArrowRight :size="14"/></span>
-          <span class="fs-drop-hint">{{mode==='split'?'导入后可预览关键帧与分割计划':'导入后可选择时间范围、抽帧策略和输出格式'}}</span>
-        </section>
-        <section v-else class="file-card">
+        <ImportSurface v-if="!file" :frames="mode==='frames'" :dragging="dragging"
+          :disabled="status==='running'||containerBusy||!!resumeSession"
+          v-model:strategy="splitStrategy" v-model:size="size" v-model:unit="sizeUnit"
+          v-model:minutes="splitMinutes" v-model:interval="interval" v-model:frame-strategy="frameStrategy"
+          @select="selectFile" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop"/>
+        <section v-else id="export-source" class="file-card">
           <div class="file-preview">
             <Film :size="23" class="file-preview-icon"/>
           </div>
@@ -742,17 +901,20 @@ onBeforeUnmount(() => {
           </template>
         </section>
 
-        <Teleport :to="settingsTarget || 'body'" :disabled="!settingsInInspector"><section class="fs-output-settings" aria-label="输出设置"><div class="step-head step-two"><h2>输出设置</h2></div>
+        <Teleport :to="settingsTarget || 'body'" :disabled="!settingsInInspector"><section class="fs-output-settings" aria-label="输出设置"><div class="step-head step-two"><h2>输出设置</h2>
+          <OutputPresets :key="mode" :settings="outputSettings" :locked="presetLock"
+            :resume-enabled="resumeEnabled" @apply="applyOutputSettings"/>
+        </div>
         <section class="config-panel" v-if="mode === 'split'">
           <div class="config-row">
             <div class="setting-copy"><div class="setting-icon"><Scissors :size="19"/></div><div><strong>分割方式</strong></div></div>
-            <WorkbenchSelect v-model="splitStrategy" label="分割方式" :disabled="status==='running'" :options="([{value:'size',label:'按文件大小'},{value:'duration',label:'按视频时长'}] as const)"/>
+            <WorkbenchChoice v-model="splitStrategy" label="分割方式" :disabled="status==='running'" :options="([{value:'size',label:'按文件大小'},{value:'duration',label:'按视频时长'}] as const)"/>
           </div>
-          <div v-if="splitStrategy === 'size'" class="config-row">
+          <div v-if="splitStrategy === 'size'" id="export-split" class="config-row">
             <div class="setting-copy"><div class="setting-icon"><Layers2 :size="19"/></div><div><strong>单个文件大小</strong></div></div>
             <div class="config-control"><WorkbenchNumber  v-model="size" :disabled="status === 'running'" :min="minSplitSize(sizeUnit)" :step="0.1"   label="每份目标大小"/><WorkbenchSelect v-model="sizeUnit" label="单位" :disabled="status==='running'" :options="([{value:'GB',label:'GB'},{value:'GiB',label:'GiB'}] as const)"/></div>
           </div>
-          <div v-else class="config-row">
+          <div v-else id="export-split" class="config-row">
             <div class="setting-copy"><div class="setting-icon"><Clock3 :size="19"/></div><div><strong>每段视频时长</strong></div></div>
             <div class="config-control"><WorkbenchNumber  v-model="splitMinutes" :disabled="status === 'running'" :min="0.01" :max="100000" :step="0.5"   label="每段时长（分钟）"/><span class="input-suffix">分钟</span></div>
           </div>
@@ -760,29 +922,30 @@ onBeforeUnmount(() => {
             <div class="setting-copy"><div class="setting-icon"><ShieldCheck :size="19"/></div><div><strong>输出完整性校验</strong><span>深度校验额外逐包读取 CRC32</span></div></div>
             <WorkbenchSelect v-model="verificationLevel" label="视频输出校验等级" :disabled="status==='running'" :options="([{value:'quick',label:'快速校验（推荐）'},{value:'deep',label:'逐包深度校验'}] as const)"/>
           </div>
-          <div class="config-row last">
+          <div id="export-folder" class="config-row last">
             <div class="setting-copy"><div class="setting-icon"><FolderOpen :size="19"/></div><div><strong>保存位置</strong><span>{{ resumeSession?.folder.name || selectedFolderName || (fileReadable?'请指定本地输出目录':'当前浏览器不支持目录选择') }}</span></div></div>
-            <button type="button" :disabled="status === 'running' || !fileReadable" class="secondary-button" @click="pickFolder"><Folder :size="15"/>{{ selectedFolderName ? '更换目录' : '选择目录' }}</button>
+            <button type="button" :disabled="choosingFolder || status === 'running' || !fileReadable || !!resumeSession" class="secondary-button" @click="pickFolder"><Folder :size="15"/>{{ selectedFolderName ? '更换目录' : '选择目录' }}</button>
           </div>
           <div class="config-footnote"><Info :size="16"/><span>无损切割按关键帧对齐，不能精确均分。支持单视频轨、最多一条音轨。</span></div>
         </section>
 
         <section class="config-panel" v-else>
-          <div class="config-row"><div class="setting-copy"><div><strong>抽帧策略</strong></div></div><WorkbenchSelect v-model="frameStrategy" label="抽帧策略" :disabled="status==='running'" :options="([{value:'interval',label:'定时抽帧'},{value:'sharpest',label:'最清晰帧'},{value:'scene',label:'场景变化'},{value:'keyframes',label:'关键帧'}] as const)"/></div>
+          <div id="export-strategy" class="config-row"><div class="setting-copy"><div><strong>抽帧策略</strong></div></div><WorkbenchSelect v-model="frameStrategy" label="抽帧策略" :disabled="status==='running'" :options="([{value:'interval',label:'定时抽帧'},{value:'sharpest',label:'最清晰帧'},{value:'scene',label:'场景变化'},{value:'keyframes',label:'关键帧'}] as const)"/></div>
           <div v-if="frameStrategy==='sharpest'" class="config-row"><label>每窗口候选数 <WorkbenchNumber  v-model="candidateCount" :min="1" :max="12" :disabled="status==='running'" label="每窗口候选数"/></label><label>最低清晰度 <WorkbenchNumber  v-model="minSharpness" :min="0" :max="260100" :step="10" :disabled="status==='running'" label="最低清晰度"/></label></div>
           <div v-if="frameStrategy==='scene'" class="config-row"><label>场景差异阈值 {{sceneThreshold.toFixed(2)}} <input type="range" v-model.number="sceneThreshold" min="0" max="1" step=".01" :disabled="status==='running'"/></label></div>
           <div class="config-row"><WorkbenchCheckbox v-model="deduplicate" :disabled="status==='running'">过滤最近 64 张近似重复画面</WorkbenchCheckbox></div>
-          <div class="config-row"><div class="setting-copy"><div class="setting-icon"><Clock3 :size="19"/></div><div><strong>截图间隔</strong></div></div><div class="config-control"><WorkbenchNumber   :min="0.1" :max="36000" :step="0.5" v-model="interval" :disabled="status === 'running'"  label="抽帧间隔秒数"/><span class="input-suffix">秒</span></div></div>
-          <div class="config-row"><div class="setting-copy"><div class="setting-icon"><SlidersHorizontal :size="19"/></div><div><strong>截图时间范围</strong></div></div><div class="range-control"><WorkbenchNumber   :min="0" :max="info?.duration" :step="0.1" v-model="frameStart" :disabled="status === 'running'"  label="截图开始秒数"/><span>至</span><WorkbenchNumber   :min="0" :max="info?.duration" :step="0.1" v-model="frameEnd" :disabled="status === 'running'"  label="截图结束秒数"/><span>秒</span></div></div>
+          <div id="export-interval" class="config-row"><div class="setting-copy"><div class="setting-icon"><Clock3 :size="19"/></div><div><strong>截图间隔</strong></div></div><div class="config-control"><WorkbenchNumber   :min="0.1" :max="36000" :step="0.5" v-model="interval" :disabled="status === 'running'"  label="抽帧间隔秒数"/><span class="input-suffix">秒</span></div></div>
+          <div id="export-range" class="config-row"><div class="setting-copy"><div class="setting-icon"><SlidersHorizontal :size="19"/></div><div><strong>截图时间范围</strong></div></div><div class="range-control"><WorkbenchNumber   :min="0" :max="info?.duration" :step="0.1" v-model="frameStart" :disabled="status === 'running'"  label="截图开始秒数"/><span>至</span><WorkbenchNumber   :min="0" :max="info?.duration" :step="0.1" v-model="frameEnd" :disabled="status === 'running'"  label="截图结束秒数"/><span>秒</span></div></div>
           <div class="config-row"><div class="setting-copy"><div class="setting-icon"><ImageIcon :size="19"/></div><div><strong>图片格式</strong></div></div><WorkbenchSelect v-model="imageFormat" label="图片格式" :disabled="status==='running'" :options="([{value:'image/jpeg',label:'JPEG'},{value:'image/png',label:'PNG'},{value:'image/webp',label:'WebP'}] as const)"/></div>
-          <div class="config-row"><div class="setting-copy"><div class="setting-icon"><SlidersHorizontal :size="19"/></div><div><strong>输出分辨率</strong><span>不放大原图</span></div></div><WorkbenchSelect v-model="imageWidth" label="最大输出宽度" :disabled="status==='running'" :options="([{value:0,label:'原始尺寸'},{value:1280,label:'1280 px'},{value:1920,label:'1920 px'},{value:3840,label:'3840 px'}] as const)"/></div>
+          <div id="export-width" class="config-row"><div class="setting-copy"><div class="setting-icon"><SlidersHorizontal :size="19"/></div><div><strong>输出分辨率</strong><span>不放大原图</span></div></div><WorkbenchSelect v-model="imageWidth" label="最大输出宽度" :disabled="status==='running'" :options="([{value:0,label:'原始尺寸'},{value:1280,label:'1280 px'},{value:1920,label:'1920 px'},{value:3840,label:'3840 px'}] as const)"/></div>
           <div v-if="imageFormat !== 'image/png'" class="config-row"><div class="setting-copy"><div class="setting-icon"><SlidersHorizontal :size="19"/></div><div><strong>图片压缩质量</strong></div></div><div class="range-control"><SliderRoot class="fs-slider" :model-value="[jpegQuality]" :min="0.5" :max="1" :step="0.05" :disabled="status==='running'" @update:model-value="v=>{if(v?.length)jpegQuality=v[0]}"><SliderTrack class="fs-slider-track"><SliderRange class="fs-slider-range"/></SliderTrack><SliderThumb class="fs-slider-thumb" aria-label="截图质量"/></SliderRoot><span>{{ Math.round(jpegQuality * 100) }}%</span></div></div>
-          <div class="config-row last"><div class="setting-copy"><div class="setting-icon"><FolderOpen :size="19"/></div><div><strong>保存位置</strong><span>{{ selectedFolderName || (fileReadable?'未选择目录，最多生成 30 张可下载预览':'不支持目录选择，最多 30 张单独下载') }}</span></div></div><button type="button" :disabled="status === 'running' || !fileReadable" class="secondary-button" @click="pickFolder"><Folder :size="15"/>{{ selectedFolderName ? '更换目录' : '选择目录' }}</button></div>
+          <div id="export-folder" class="config-row last"><div class="setting-copy"><div class="setting-icon"><FolderOpen :size="19"/></div><div><strong>保存位置</strong><span>{{ folderLabel || (fileReadable?(canPreviewFrames?'可保存到目录，或仅生成预览':'请选择输出目录'):'不支持目录选择，最多 30 张单独下载') }}</span></div></div><button type="button" :disabled="choosingFolder || status === 'running' || !fileReadable || !!resumeSession" class="secondary-button" @click="pickFolder"><Folder :size="15"/>{{ selectedFolderName ? '更换目录' : '选择目录' }}</button></div>
+          <button v-if="canPreviewFrames" class="fs-tool-button fs-preview-only" type="button" :disabled="!canRun" @click="start(true)">仅生成预览（最多 30 张）</button>
           <div class="config-footnote"><Info :size="16"/><span>HEVC、AV1 解码取决于浏览器支持。</span></div>
         </section>
 
         </section></Teleport>
-        <section v-if="file && info && mode==='split'" class="fs-analysis">
+        <section id="export-plan" v-if="file && info && mode==='split'" class="fs-analysis">
           <div class="fs-analysis-header"><strong>GOP 分割规划预览</strong><button v-if="!planning" class="secondary-button" type="button" :disabled="status==='running'" @click="previewSplitPlan">预览分割计划</button><button v-else type="button" class="secondary-button" @click="planAbort?.abort()">取消规划</button></div>
           <p v-if="planError" class="fs-analysis-warning">{{planError}}</p>
           <p v-if="visiblePlan.length">{{visiblePlan.length}} 个片段 · 下列为媒体包估算，不含实际容器封装开销。</p>
@@ -790,11 +953,30 @@ onBeforeUnmount(() => {
           <p v-if="visiblePlan[0]?.excludedPreroll" class="fs-analysis-warning">首段不复制 {{visiblePlan[0].excludedPreroll.packets}} 个 AAC 前置包（完全位于视频开始之前），将写入报告。</p>
           <p v-if="visiblePlan.length>50">仅显示前 50 段。</p>
         </section>
-        <section v-if="file && info" class="fs-analysis"><WorkbenchCheckbox v-model="resumeEnabled" :disabled="status==='running'||!!resumeSession||!outputAvailable||(mode==='frames'&&(frameStrategy!=='interval'||deduplicate))">启用断点续作（额外读取完整源文件与输出文件，需要本地目录）</WorkbenchCheckbox><p v-if="resumeSession">已关联续作目录：{{resumeSession.folder.name}} <button type="button" class="secondary-button" :disabled="status==='running'" @click="resumeSession=null;resumeEnabled=false">新建任务</button></p></section>
-        <div v-if="file&&info&&!outputAvailable" class="fs-capability-notice" role="status"><Info :size="16"/><span>{{outputLimit||'当前浏览器不支持本地目录选择；仅提供最多 30 张图片的单独下载，不支持断点续作。实际解码取决于浏览器与编码。'}}</span></div>
-        <section class="execution" v-if="file && info">
-          <div class="execution-summary"><div><span class="summary-label">预计输出</span><strong>{{ mode === 'split' ? `约 ${estimatedParts} 个视频文件` : `${estimatedFrames} 张图片` }}</strong></div><div><span class="summary-label">处理方式</span><strong>{{ mode === 'split' ? (splitStrategy === 'duration' ? '按时长 · 关键帧无损' : '按大小 · 关键帧无损') : '本地解码 · 逐张导出' }}</strong></div><div><span class="summary-label">保存位置</span><strong class="fs-output-location" :title="resumeSession?.folder.name || selectedFolderName || '未指定'">{{resumeSession?.folder.name || selectedFolderName || '未指定'}}</strong></div></div>
-          <Teleport :to="actionTarget || 'body'" :disabled="!actionInToolbar"><button v-if="status !== 'running'" type="button" class="primary-button" :disabled="!canRun" @click="start"><Play :size="16" fill="currentColor"/> {{ mode === 'split' ? '开始分割视频' : '开始提取图片' }} <ArrowRight :size="17"/></button>
+        <details id="export-naming" v-if="file && info" class="fs-analysis fs-names">
+          <summary>导出文件名 <span>{{ namePreview.error || namePreview.names[0] }}</span></summary>
+          <div class="fs-name-editor">
+            <input v-model="naming" aria-label="文件名模板" maxlength="128" spellcheck="false" :disabled="!!resumeSession || choosingFolder || status==='running'"/>
+            <button type="button" class="secondary-button" :disabled="!!resumeSession || choosingFolder || status==='running' || naming===defaultNaming" @click="naming=defaultNaming">恢复默认</button>
+          </div>
+          <p>{name} 源文件名 · {001} 补零序号 · {time} 起始时间。扩展名自动添加。</p>
+          <p v-if="namePreview.error" role="alert" class="fs-analysis-warning">{{namePreview.error}}</p>
+          <template v-else>
+            <p v-if="namePreview.note">{{ namePreview.note }}</p>
+            <div v-for="name in namePreview.names" :key="name" class="fs-name-sample">{{ name }}</div>
+            <p>{{resumeSession?'续作将核验原目录和历史文件指纹。':'保存到目录时新建任务子目录，写入前检查重名。'}}</p>
+          </template>
+        </details>
+        <section id="export-resume" v-if="file && info" class="fs-analysis"><WorkbenchCheckbox v-model="resumeEnabled" :disabled="status==='running'||!!resumeSession||!outputAvailable||(mode==='frames'&&(frameStrategy!=='interval'||deduplicate))">启用断点续作（额外读取完整源文件与输出文件，需要本地目录）</WorkbenchCheckbox><p v-if="resumeSession">已关联续作目录：{{resumeSession.folder.name}} <button type="button" class="secondary-button" :disabled="status==='running'" @click="resumeSession=null;resumeEnabled=false">新建任务</button></p></section>
+        <section class="execution" v-if="file && info && reportCheck">
+          <ExportCheck :key="mode+sampleKey" :sample="sampleAverage" :report="reportCheck" :busy="busyCheck" :folder="folderLabel"
+            :frames="mode==='frames'&&frameStrategy!=='keyframes'?estimatedFrames:null"
+            :reauth="access==='denied'||access==='prompt'" @authorize="confirmAccess" @jump="jumpCheck"/>
+          <Teleport :to="actionTarget || 'body'" :disabled="!actionInToolbar">
+            <button v-if="actionInToolbar && status!=='running'" class="fs-tool-button fs-check-link" type="button" aria-controls="export-check" @click="jumpCheck('check')">
+              <AlertTriangle v-if="reportCheck.issues.length" :size="15"/>{{reportCheck.issues.length?reportCheck.issues.length+' 项需处理':'导出检查'}}
+            </button>
+            <button v-if="status !== 'running'" type="button" class="primary-button" :disabled="!canRun" :aria-busy="choosingFolder" @click="start()"><Play :size="16" fill="currentColor"/> {{ mode === 'split' ? '开始分割视频' : '开始提取图片' }} <ArrowRight :size="17"/></button>
           <button v-else type="button" class="cancel-button" @click="cancel"><PauseCircle :size="16"/> 取消任务</button></Teleport>
         </section>
         <div class="empty-action" v-else-if="file"><Info :size="16"/> {{ loading ? '正在读取媒体信息…' : '媒体尚未就绪，请检查文件格式。' }}</div>
@@ -847,7 +1029,7 @@ onBeforeUnmount(() => {
           <h3>当前输出</h3>
           <dl>
             <div><dt>操作</dt><dd>{{mode==='split'?'无损分割':'抽帧'}}</dd></div>
-            <div><dt>预计数量</dt><dd>{{info ? (mode==='split' ? '约 '+estimatedParts+' 段' : '约 '+estimatedFrames+' 张') : '—'}}</dd></div>
+            <div><dt>预计数量</dt><dd>{{reportCheck?.count??'—'}}</dd></div>
             <div><dt>目录</dt><dd>{{resumeSession?.folder.name || selectedFolderName || '未指定'}}</dd></div>
             <div v-if="mode==='split'"><dt>完整性校验</dt><dd>{{verificationLevel==='deep'?'逐包 CRC32':'快速校验'}}</dd></div>
             <div v-else><dt>格式</dt><dd>{{imageFormat.split('/')[1]?.toUpperCase()}}</dd></div>

@@ -2,7 +2,8 @@ import type { ResumeJournal } from '../core/resume'
 import { CanvasSink,EncodedPacketSink } from 'mediabunny'
 import { measureFrame,hashDistance,sceneDistance,candidateTimes } from './frame-quality.mjs'
 import type { FrameQuality } from './frame-quality.mjs'
-import { baseName, checkCanceled, fileTime, frameTimes } from './format'
+import { makeNamer, framePattern, frameExtension, uniqueNames, inspectDirectory, requireVacant } from './output-names'
+import { checkCanceled, frameTimes } from './format'
 import { openInput } from './media'
 import { saveBlob } from './storage'
 
@@ -27,6 +28,8 @@ export interface FrameSnapshot {
 }
 
 export interface FramesOptions {
+  samplePreview?:boolean
+  naming?: string
   file: File
   duration: number
   interval: number
@@ -77,6 +80,11 @@ export async function extractFrames(options: FramesOptions): Promise<number> {
   if(!['interval','keyframes','sharpest','scene'].includes(strategy))throw Error('未知抽帧策略')
   if(options.resume&&(strategy!=='interval'||options.deduplicate))throw Error('智能抽帧暂不支持断点续作')
   let timestamps = frameTimes(duration, interval, startTime, endTime)
+  // Sample actual scheduled timestamps. Never thin the schedule of a file-writing job.
+  const preview=(times:number[])=>!folder&&options.samplePreview&&times.length>12
+    ? Array.from({length:12},(_,i)=>times[Math.round((times.length-1)*i/11)])
+    : times
+  timestamps=preview(timestamps)
   // Without a folder picker, retain only a small, bounded set of downloadable frames.
   if (!folder && timestamps.length > 30) {
     throw new Error('当前未选择保存目录。为防止浏览器内存过高，最多支持生成 30 张预览图。请使用 Chrome / Edge 并选择输出目录。')
@@ -93,6 +101,7 @@ export async function extractFrames(options: FramesOptions): Promise<number> {
       }
       timestamps=[...new Set(timestamps)].sort((a,b)=>a-b)
       if(!timestamps.length)throw Error('所选区间没有关键帧')
+      timestamps=preview(timestamps)
       if(!folder&&timestamps.length>30)throw Error('预览模式最多 30 张关键帧，请选择输出目录')
     }
     const [displayWidth, displayHeight] = await Promise.all([
@@ -108,16 +117,20 @@ export async function extractFrames(options: FramesOptions): Promise<number> {
       throw new Error('输出画面超过 4000 万像素，请降低截图分辨率。')
     }
     const sink = new CanvasSink(video, { width: actualWidth, poolSize: 2 })
-    const extension = format === 'image/png' ? 'png' : format === 'image/webp' ? 'webp' : 'jpg'
+    const render = makeNamer(file.name,options.naming ?? framePattern,frameExtension(format))
+    const names = uniqueNames(timestamps.map(render))
+    const checkExisting = folder ? await inspectDirectory(folder,names,!!options.resume,signal) : undefined
+    // Keep original positions even when resume or decoder retries skip earlier slots.
+    const planned = new Map(timestamps.map((t,i)=>[t,names[i]]))
     let completed = 0
     let saved = 0
-    const nameFor=(timestamp:number)=>`${baseName(file.name)}_${fileTime(timestamp)}.${extension}`
+    const nameFor=(timestamp:number)=>planned.get(timestamp)!
     if(options.resume){const remaining:number[]=[];for(const t of timestamps){checkCanceled(signal);const name=nameFor(t);if(await options.resume.previous(name)){saved++;onSaved?.(name)}else remaining.push(t)}timestamps=remaining;if(!timestamps.length){onProgress(1,'所有历史图片均已验证');return saved}}
     const missed:number[]=[]
     const save=async (canvas: HTMLCanvasElement | OffscreenCanvas,timestamp:number,index:number) => {
       const name = nameFor(timestamp)
       const blob=await toBlob(canvas,format,quality)
-      if(folder){onFileStart?.(name);await saveBlob(folder,name,blob,signal);await options.resume?.commit(name);onSaved?.(name)}
+      if(folder){await requireVacant(folder,name,signal);onFileStart?.(name);await saveBlob(folder,name,blob,signal);await options.resume?.commit(name);onSaved?.(name)}
       saved++
       if(!folder||index<12||index%Math.max(1,Math.ceil(timestamps.length/12))===0)onPreview({name,timestamp,blob})
     }
@@ -126,13 +139,18 @@ export async function extractFrames(options: FramesOptions): Promise<number> {
       if(!ctx)throw Error('无法初始化画质分析画布')
       const recent:FrameQuality[]=[];let previous:FrameQuality|undefined
       const qualityOf=(canvas:HTMLCanvasElement|OffscreenCanvas)=>{ctx.drawImage(canvas,0,0,64,36);return measureFrame(ctx.getImageData(0,0,64,36).data,64,36)}
+      const emitted = new Set<string>()
       const emit=async (blob:Blob,t:number,index:number,q:FrameQuality)=>{
         if(strategy==='scene'&&previous&&sceneDistance(previous.histogram,q.histogram)<sceneThreshold){previous=q;options.onFiltered?.(t,'场景变化不足');return}
         previous=q
         if(strategy==='sharpest'&&q.sharpness<minSharpness){options.onFiltered?.(t,'清晰度低于阈值');return}
         if(options.deduplicate&&recent.some(x=>hashDistance(x.hash,q.hash)<=5&&sceneDistance(x.histogram,q.histogram)<.12)){options.onFiltered?.(t,'近似重复');return}
         recent.push(q);if(recent.length>64)recent.shift()
-        const name=nameFor(t);if(folder){onFileStart?.(name);await saveBlob(folder,name,blob,signal);onSaved?.(name)}
+        const name=render(t,index)
+        checkExisting?.(name)
+        if(emitted.has(name))throw Error('文件名重复：'+name)
+        emitted.add(name)
+        if(folder){await requireVacant(folder,name,signal);onFileStart?.(name);await saveBlob(folder,name,blob,signal);onSaved?.(name)}
         saved++;if(!folder||index<12||index%Math.max(1,Math.ceil(timestamps.length/12))===0)onPreview({name,timestamp:t,blob,sharpness:q.sharpness})
       }
       // Candidate requests remain ordered and bounded (three candidates per interval).

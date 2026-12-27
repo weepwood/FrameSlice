@@ -11,7 +11,7 @@ for(let i=0;i<samples;i++)wav.writeInt16LE(Math.round(1200*Math.sin(2*Math.PI*44
 try{
  const page=await browser.newPage({viewport:{width:1440,height:900},locale:'zh-CN'});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/',{waitUntil:'networkidle'});
+ await page.goto((process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench',{waitUntil:'networkidle'});
  await page.getByRole('button',{name:'隐藏检查器'}).click();await page.getByRole('button',{name:'显示检查器'}).click();
  const bytes=Buffer.from((await readFile(new URL('../tests/fixtures/many-keyframes-h264.mp4.b64',import.meta.url),'utf8')).trim(),'base64');
  await page.locator('input[type=file][accept^="video/*,.mp4"]').setInputFiles({name:'cross.mp4',mimeType:'video/mp4',buffer:bytes});

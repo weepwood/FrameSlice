@@ -10,7 +10,7 @@
  * the browser Worker / File System Access implementation.
  */
 import { openAsBlob } from 'node:fs'
-import { open, mkdir, rm, writeFile, stat } from 'node:fs/promises'
+import { opendir, open, mkdir, rm, writeFile, stat } from 'node:fs/promises'
 import { resolve, basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -36,12 +36,21 @@ Object.defineProperty(source, 'name', { value: basename(inputPath) })
 
 class NodeDirectory {
   constructor(path) { this.path = path }
-  async getFileHandle(name) {
+  async *values(){
+    for await(const item of await opendir(this.path))yield {name:item.name,kind:item.isFile()?'file':'directory'}
+  }
+  async getFileHandle(name,options) {
     if (name !== basename(name)) throw new Error('禁止输出路径包含目录分隔符。')
     const target = join(this.path, name)
+    if(!options?.create){
+      try {await stat(target)} catch(error){
+        if(error.code==='ENOENT')throw new DOMException(name,'NotFoundError')
+        throw error
+      }
+    }
     return {
       async createWritable() {
-        const handle = await open(target, 'w+')
+        const handle = await open(target, 'wx+')
         let cursor = 0
         return new WritableStream({
           async write(chunk) {

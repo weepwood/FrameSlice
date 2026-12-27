@@ -15,7 +15,7 @@ try{
   URL.revokeObjectURL=url=>{if(live.delete(url))released++;return revoke(url)};
   window.__previewStats=()=>({live:live.size,created,released});
  });
- await page.goto(process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/',{waitUntil:'networkidle'});
+ await page.goto((process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench',{waitUntil:'networkidle'});
  const cdp=await page.context().newCDPSession(page);await cdp.send('Performance.enable');
  const input=page.locator('input[type=file][accept^="video/*,.mp4"]');
  const bytes=Buffer.from((await readFile(new URL('../tests/fixtures/many-keyframes-h264.mp4.b64',import.meta.url),'utf8')).trim(),'base64');

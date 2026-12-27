@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 
 const chromePath = process.env.CHROME_PATH
 if (!chromePath) throw new Error('CHROME_PATH must reference an installed Chrome binary')
-const origin = process.env.APP_URL ?? 'http://127.0.0.1:4173/FrameSlice/'
+const origin = (process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench'
 const dir = await mkdtemp(join(tmpdir(), 'frameslice-browser-'))
 const sample = join(dir, 'fixture.mp4')
 const encoded = await readFile(new URL('../tests/fixtures/black-h264-aac.mp4.b64', import.meta.url), 'utf8')
@@ -343,6 +343,9 @@ try {
     throw new Error('Container demux task did not complete')
   }
   await containerPanel.locator('.ct-choice').nth(1).click()
+  const muxConsent=containerPanel.locator('.ct-ack').getByRole('checkbox')
+  if(await muxConsent.isChecked())throw Error('Track confirmation carried over to a different operation')
+  await muxConsent.check()
   await containerPanel.locator('input[accept=".srt,.vtt"]').setInputFiles({
     name: 'mux.srt', mimeType: 'text/plain',
     buffer: Buffer.from(['1','00:00:00,000 --> 00:00:01,000','嵌入式字幕封装测试',''].join(String.fromCharCode(10)), 'utf8'),

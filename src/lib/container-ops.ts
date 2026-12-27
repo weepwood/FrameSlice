@@ -1,3 +1,4 @@
+import {extensionForTrack,normalizedVttToSrt} from './track-format'
 import {
   Conversion, EncodedPacketSink, MkvOutputFormat, Mp4OutputFormat,
   FlacOutputFormat, Mp3OutputFormat, OggOutputFormat,
@@ -45,6 +46,7 @@ export interface ContainerOutput {
   verified: true
   subtitleTrackAdded: boolean
   subtitleTrackCount?:number
+  adjustedAacTails?:number[]
   excludedAacPreroll?:{packets:number;bytes:number}
 }
 export interface ContainerOptions {
@@ -52,11 +54,13 @@ export interface ContainerOptions {
   folder: FileSystemDirectoryHandle
   action: ContainerAction
   format: ContainerFormat
+  textFormat?:'vtt'|'srt'
   selectedIds: string[]
   subtitle?: File | null
   subtitles?:{file:File;language:string}[]
   range?:{start:number;end:number}
   mergeFiles?:File[]
+  alignAacTail?:boolean
   allowAacPreroll?:boolean
   language?: string
   acknowledgeUnlisted: boolean
@@ -116,8 +120,8 @@ export async function inspectContainer(file: File): Promise<ContainerInspection>
             id: `mkv:${t.number}`, kind: 'subtitle', codec: t.codecId,
             codecLabel: t.codecId || '未知轨道',
             language: t.language, name: t.name,
-            detail: t.kind==='subtitle'&&t.codecId==='S_TEXT/ASS'?'ASS 文本及样式：可提取 ASS，不含附件字体':t.codecId==='S_TEXT/UTF8'&&t.kind==='subtitle'?'内嵌 UTF-8 文本：可独立提取 VTT，暂不复制封装':'其他字幕或轨道：当前不支持',
-            selectable: canExtractText('mkv', file.name) && t.kind==='subtitle'&&['S_TEXT/UTF8','S_TEXT/ASS'].includes(t.codecId),
+            detail: t.kind==='subtitle'&&t.codecId==='S_TEXT/ASS'?'ASS 文本及样式：可提取 ASS，不含附件字体':['S_TEXT/UTF8','S_TEXT/WEBVTT'].includes(t.codecId)&&t.kind==='subtitle'?'内嵌 UTF-8 文本：可独立提取 VTT，暂不复制封装':'其他字幕或轨道：当前不支持',
+            selectable: canExtractText('mkv', file.name) && t.kind==='subtitle'&&['S_TEXT/UTF8','S_TEXT/WEBVTT','S_TEXT/ASS'].includes(t.codecId),
           })
         }
         if (unsupported.length) warnings.push('检测到当前无法复制的内嵌字幕或其他轨道；处理前必须确认不保留。')
@@ -144,15 +148,6 @@ function outputFormat(format: ContainerFormat): OutputFormat {
     case 'mp3': return new Mp3OutputFormat()
     case 'ogg': return new OggOutputFormat()
   }
-}
-
-function extensionForTrack(codec: string, kind: ContainerKind): { ext: string; format: ContainerFormat } {
-  if (kind === 'video') return { ext: 'mkv', format: 'mkv' }
-  if (codec === 'aac') return { ext: 'm4a', format: 'mp4' }
-  if (codec === 'flac') return { ext: 'flac', format: 'flac' }
-  if (codec === 'mp3') return { ext: 'mp3', format: 'mp3' }
-  if (codec === 'opus' || codec === 'vorbis') return { ext: 'ogg', format: 'ogg' }
-  return { ext: 'mkv', format: 'mkv' }
 }
 
 async function verifyOutput(file: File, expected: InputTrack[], sourceDuration: number, subtitleCount: number): Promise<void> {
@@ -288,7 +283,7 @@ async function exportOne(
 export async function executeContainerTask(options: ContainerOptions): Promise<ContainerOutput[]> {
   const { file, selectedIds, action, format, signal, onProgress, onOutput } = options
   if (!options.folder) throw Error('必须选择本地输出目录。')
-  if(action==='merge'){const result=await mergeVideoOnly(options.mergeFiles??[],options.folder,signal,onProgress,options.onFileStart,options.allowAacPreroll===true);const out:ContainerOutput={...result,trackIds:result.trackIds,verified:true,subtitleTrackAdded:false};onOutput(out);return [out]}
+  if(action==='merge'){const result=await mergeVideoOnly(options.mergeFiles??[],options.folder,signal,onProgress,options.onFileStart,options.allowAacPreroll===true,options.alignAacTail===true);const out:ContainerOutput={...result,trackIds:result.trackIds,verified:true,subtitleTrackAdded:false};onOutput(out);return [out]}
   if(action==='trim'){if(!options.range)throw Error('缺少截取区间');const results=await splitVideo({file,folder:options.folder,maxBytes:Number.MAX_SAFE_INTEGER,range:options.range,verificationLevel:'deep',signal,onProgress,onFileStart:options.onFileStart,onSegment:()=>{}});return results.map(part=>{const out:ContainerOutput={filename:part.filename,bytes:part.size,trackIds:['原音视频轨'],verified:true,subtitleTrackAdded:false};onOutput(out);return out})}
   if (!Array.isArray(selectedIds) || selectedIds.length === 0 || selectedIds.length > 64 ||
       new Set(selectedIds).size !== selectedIds.length) throw Error('请选择有效的媒体轨道。')
@@ -323,7 +318,26 @@ export async function executeContainerTask(options: ContainerOptions): Promise<C
     }))
     : [{ selected, filename: `${base}_packaged.${format}`, format, subtitles }]
   const results: ContainerOutput[] = []
-  for(const id of textIds){checkCanceled(signal);const track=Number(id.split(':')[1]),isMkv=id.startsWith('mkv:'),ass=isMkv&&(await probeMatroska(file)).tracks.find(t=>t.number===track)?.codecId==='S_TEXT/ASS',text=isMkv?await extractMkvText(file,track,signal,ass?'ass':'vtt'):await extractMp4Text(file,track,signal),filename=base+'_subtitle_'+track+(ass?'.ass':'.vtt'),blob=new Blob([text.webvtt],{type:ass?'text/plain':'text/vtt'});options.onFileStart(filename);try{await saveBlob(options.folder,filename,blob,signal);const saved=await (await options.folder.getFileHandle(filename)).getFile();if(await saved.text()!==text.webvtt)throw Error('字幕回读校验失败');checkCanceled(signal)}catch(e){await options.folder.removeEntry(filename).catch(()=>{});throw e}const result:ContainerOutput={filename,bytes:blob.size,trackIds:[id],verified:true,subtitleTrackAdded:false};results.push(result);onOutput(result)}
+  for(const id of textIds){
+    checkCanceled(signal)
+    const track=Number(id.split(':')[1]),isMkv=id.startsWith('mkv:')
+    const ass=isMkv&&(await probeMatroska(file)).tracks.find(t=>t.number===track)?.codecId==='S_TEXT/ASS'
+    const text=isMkv?await extractMkvText(file,track,signal,ass?'ass':'vtt'):await extractMp4Text(file,track,signal)
+    const ext=ass?'ass':options.textFormat==='srt'?'srt':'vtt'
+    const body=ext==='srt'?normalizedVttToSrt(text.webvtt):text.webvtt
+    const filename=base+'_subtitle_'+track+'.'+ext
+    const blob=new Blob([body],{type:ext==='vtt'?'text/vtt':'text/plain'})
+    options.onFileStart(filename)
+    try {
+      await saveBlob(options.folder,filename,blob,signal)
+      const saved=await (await options.folder.getFileHandle(filename)).getFile()
+      if(await saved.text()!==body)throw Error('字幕回读校验失败')
+      checkCanceled(signal)
+    }catch(e){await options.folder.removeEntry(filename).catch(()=>{});throw e}
+    const result:ContainerOutput={filename,bytes:blob.size,trackIds:[id],verified:true,subtitleTrackAdded:false}
+    results.push(result)
+    onOutput(result)
+  }
   for (let i = 0; i < plan.length; i++) {
     checkCanceled(signal)
     const item = plan[i]

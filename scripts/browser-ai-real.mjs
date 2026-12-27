@@ -13,7 +13,7 @@ try{
  page.on('dialog',d=>void d.accept())
  page.on('pageerror',e=>report.errors.push(e.message))
  page.on('requestfailed',r=>report.network.push({host:new URL(r.url()).hostname,error:r.failure()?.errorText}))
- await page.goto(process.env.APP_URL||'http://127.0.0.1:4173/FrameSlice/',{waitUntil:'networkidle'})
+ await page.goto((process.env.APP_URL??'http://127.0.0.1:4173/FrameSlice/')+'?workbench',{waitUntil:'networkidle'})
  await page.getByRole('button',{name:'字幕工作台'}).click()
  const panel=page.locator('.caption-react-host')
  await panel.locator('.caption-action-toolbar').waitFor({timeout:30000})
