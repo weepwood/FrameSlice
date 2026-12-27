@@ -76,7 +76,15 @@ try{
  for(const [title,key] of modes){
   await page.getByRole('button',{name:title,exact:true}).click();await header.getByRole('heading',{name:title,exact:true}).waitFor();
   if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error('mobile overflow '+key);
-  if(key==='captions')await page.locator('.caption-react-host [data-stacked=true]').waitFor();
+  if(key==='captions'){
+    await page.locator('.caption-react-host [data-stacked=true]').waitFor();
+    await page.setViewportSize({width:320,height:844});
+    const root=page.locator('.caption-react-host #root');
+    await root.waitFor();
+    if(await root.evaluate(el=>el.getBoundingClientRect().right>el.getRootNode().host.getBoundingClientRect().right+1)
+      ||await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error('320px caption editor exceeds its host');
+    await page.setViewportSize({width:390,height:844});
+  }
  }
  await themeOption(page,'light');await page.screenshot({path:'visual-regression/unified-mobile.png',animations:'disabled'});
  if(errors.length)throw Error(errors.join('; '));

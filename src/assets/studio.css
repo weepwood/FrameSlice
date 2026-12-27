@@ -1,7 +1,6 @@
 /* Semantic surface values are inherited by the caption shadow root. */
 :root, :root[data-fs-theme] {
   --fs-font: -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
-  --fs-bg: color-mix(in srgb, var(--colorNeutralBackground3) 85%, var(--colorBrandBackground2));
   --fs-border: color-mix(in srgb, var(--colorNeutralForeground1) 12%, var(--fs-surface));
   --fs-selected: color-mix(in srgb, var(--fs-accent) 10%, var(--fs-surface));
   --fs-panel-radius: 13px;
