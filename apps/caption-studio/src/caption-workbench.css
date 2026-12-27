@@ -101,6 +101,10 @@
 @container transcription (min-width: 284px){
   .app-shell .caption-editor-layout .transcribe-panel .settings-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .transcribe-panel .settings-grid>:is(:first-child,:last-child){grid-column:1/-1}
+  .app-shell .transcribe-panel .settings-grid>label{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px}
+}
+@container transcription (min-width: 340px){
+  .app-shell .caption-editor-layout .transcribe-panel .transcribe-bottom{flex-direction:row;align-items:center;justify-content:space-between}
 }
 .app-shell .caption-editor-layout .transcribe-bottom{padding:12px 0 0;background:transparent}
 .app-shell .caption-editor-layout .transcribe-helper{max-width:none;background:transparent;padding:0}

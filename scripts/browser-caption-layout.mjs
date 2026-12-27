@@ -38,7 +38,7 @@ try{
    for(const item of el.querySelectorAll('.settings-grid>*,.transcribe-bottom')){
     const box=item.getBoundingClientRect();
     if(!box.height||box.top<bounds.top-1||box.bottom>bounds.bottom+1)
-     throw Error('transcription controls clipped by '+(box.bottom-bounds.bottom)+'px');
+     throw Error('transcription controls clipped '+JSON.stringify({tab:bounds.toJSON(),item:box.toJSON(),width:el.clientWidth,viewport:[innerWidth,innerHeight]}));
    }
   });
  };
